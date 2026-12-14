@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Corevia — Client Meeting Guide</title>
+  <style>
+    :root {
+      --ink: #13231f;
+      --muted: #5b6e68;
+      --line: #d7e3dd;
+      --bg: #f6f8f7;
+      --card: #fff;
+      --brand: #0f766e;
+      --brand-dark: #0b4f49;
+      --accent-bg: #eef8e4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 36px 22px 80px; }
+    h1 { color: var(--brand-dark); margin-bottom: 6px; }
+    h2 {
+      margin-top: 36px;
+      color: var(--brand-dark);
+      border-bottom: 2px solid var(--line);
+      padding-bottom: 6px;
+    }
+    h3 { color: var(--brand); margin-top: 22px; }
+    .muted { color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin: 12px 0;
+    }
+    .say {
+      background: var(--accent-bg);
+      border-left: 4px solid #9cc92a;
+      padding: 12px 14px;
+      border-radius: 0 10px 10px 0;
+      margin: 10px 0;
+    }
+    .do {
+      background: #e8f4f0;
+      border-left: 4px solid var(--brand);
+      padding: 12px 14px;
+      border-radius: 0 10px 10px 0;
+      margin: 10px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      font-size: 0.92rem;
+    }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #e8f4f0; }
+    tr:last-child td { border-bottom: 0; }
+    ol.demo > li { margin: 14px 0; }
+    code { background: #eef2f0; padding: 1px 6px; border-radius: 4px; font-size: 0.9em; }
+    @media print {
+      .noprint { display: none; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="muted noprint">Private presenter notes — not required to share with the client. Print or keep on a second screen.</p>
+    <h1>Client meeting guide</h1>
+    <p class="muted">Corevia Phase 1 preview · how to run the room, demo, and close for Phase 2.</p>
+
+    <h2>Before the meeting (15 min setup)</h2>
+    <div class="card">
+      <ol>
+        <li>Run the app: <code>npm run dev</code> → <code>http://127.0.0.1:5173</code></li>
+        <li>Open presentation: <code>docs/corevia-Phase1-Presentation.html</code> (press <strong>F</strong> for fullscreen)</li>
+        <li>Keep client document ready: <code>docs/corevia-Phase1-Client-Document.html</code> (for diagrams / PDF)</li>
+        <li>Browser windows: presentation · app · optional GitHub repo</li>
+        <li>Reset mental demo path: Admin → Sara → Omar → Ahmed</li>
+        <li>If localStorage is messy from testing: clear site data for localhost once, refresh, use seed demo data</li>
+      </ol>
+    </div>
+
+    <h2>Meeting objectives</h2>
+    <ul>
+      <li>Show Phase 1 is real, usable, and richer than legacy.</li>
+      <li>Make the client feel the day-to-day story (assign → block → restock → done).</li>
+      <li>Show Phase 2 is a natural extension, not a rebuild.</li>
+      <li>Leave with: Phase 1 acceptance signal + Phase 2 priority order + answers to open decisions.</li>
+    </ul>
+
+    <h2>Suggested timeline (45–60 min)</h2>
+    <table>
+      <thead><tr><th>Mins</th><th>Block</th><th>You use</th></tr></thead>
+      <tbody>
+        <tr><td>0–5</td><td>Context &amp; promise</td><td>Slides 1–4</td></tr>
+        <tr><td>5–10</td><td>What shipped + vs legacy</td><td>Slides 5–7</td></tr>
+        <tr><td>10–30</td><td>Live product demo</td><td>App (script below)</td></tr>
+        <tr><td>30–40</td><td>Sequences + Phase 2 bridge</td><td>Slides 8–14 + document diagrams if asked</td></tr>
+        <tr><td>40–50</td><td>Decisions &amp; close</td><td>Slides 16–18</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Opening lines</h2>
+    <div class="say">
+      “Phase 1 is complete for preview. The goal today is not a feature tour for its own sake —
+      it is to walk the same path your team will use: assign work, move stock with a trail,
+      unblock the floor, and see everything in one place. Then I’ll show how Phase 2 plugs manufacturing into that spine.”
+    </div>
+
+    <h2>Live demo script (follow in order)</h2>
+    <ol class="demo">
+      <li>
+        <strong>Admin login</strong> — <code>admin@wattworks.com</code> / <code>admin123</code>
+        <div class="do">Show sidebar: Phase 1 live, Phase 2/3 greyed. Open Dashboard KPIs + alert banner.</div>
+        <div class="say">“Leadership sees health in one screen: tasks, overdue, low stock, inventory value.”</div>
+      </li>
+      <li>
+        <strong>Users &amp; roles</strong>
+        <div class="do">Open Users &amp; Roles. Point at five roles.</div>
+        <div class="say">“Access matches real jobs — workers don’t post stock; storekeepers don’t redesign users.”</div>
+      </li>
+      <li>
+        <strong>Settings</strong>
+        <div class="do">Show EGP, Cairo timezone, negative stock blocked.</div>
+        <div class="say">“Policy is explicit — the system can refuse an issue that would go negative.”</div>
+      </li>
+      <li>
+        <strong>Logout → Supervisor</strong> — <code>sara@wattworks.com</code> / <code>super123</code>
+        <div class="do">Tasks → Create task: production, high priority, assign Omar, due today. Open board.</div>
+        <div class="say">“Supervisors run the floor from the board — not from chat threads alone.”</div>
+      </li>
+      <li>
+        <strong>Logout → Worker</strong> — <code>omar@wattworks.com</code> / <code>worker123</code>
+        <div class="do">Dashboard “My tasks” → open task → In progress + comment → Blocked + comment (“missing part”).</div>
+        <div class="say">“When work stops, the reason is on the task — visible to supervisor and store.”</div>
+      </li>
+      <li>
+        <strong>Logout → Storekeeper</strong> — <code>ahmed@wattworks.com</code> / <code>store123</code>
+        <div class="do">Alerts → Inventory → Receipt on a low item → Issue with task/reference → show item timeline.</div>
+        <div class="say">“Stock is not a number only — every movement has who, why, and optional link to the job.”</div>
+      </li>
+      <li>
+        <strong>Back to Worker</strong>
+        <div class="do">Blocked → In progress → Done + final comment.</div>
+        <div class="say">“Same task, full story. That’s Phase 1 accountability.”</div>
+      </li>
+      <li>
+        <strong>Audit Log (Admin or Viewer)</strong>
+        <div class="do">Filter Inventory / Tasks. Show sign-in and movements.</div>
+        <div class="say">“If anyone asks ‘who changed stock yesterday?’ — this is the answer.”</div>
+      </li>
+    </ol>
+
+    <h2>If they ask: “Can a task show 3 of this and 2 of that?”</h2>
+    <div class="say">
+      “Not in Phase 1 yet — today we link stock issues to a task and communicate shortages in comments.
+      That exact parts list is the first win of Phase 2 (BOM on the order/task).
+      If you want, we can also add a lightweight materials list on tasks as a Phase 1.1 bridge before full BOM.”
+    </div>
+
+    <h2>Phase 2 pitch (keep short)</h2>
+    <div class="card">
+      <p><strong>One sentence:</strong> Phase 2 makes “build 10 packs” automatically know the parts, reserve them, buy what’s short, then feed the same worker tasks you just saw — plus QC.</p>
+      <p class="muted">Recommended build order to propose: BOM → Production Orders → Reservations → Purchasing → QC.</p>
+    </div>
+
+    <h2>Likely questions &amp; answers</h2>
+    <table>
+      <thead><tr><th>Question</th><th>Answer direction</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Is data on a real server?</td>
+          <td>Phase 1 preview persists locally for fast UAT. Phase 2 pairs manufacturing with a proper backend/hosting.</td>
+        </tr>
+        <tr>
+          <td>Can we import legacy SKUs?</td>
+          <td>Yes as a migration task — decide clean start vs import list in this meeting.</td>
+        </tr>
+        <tr>
+          <td>Mobile / Arabic?</td>
+          <td>UI is responsive enough for tablet preview; Arabic is prepared in settings, full UI later unless prioritized.</td>
+        </tr>
+        <tr>
+          <td>Permissions enough?</td>
+          <td>Five PRD roles implemented; we can tighten field-level rules in Phase 2 if needed.</td>
+        </tr>
+        <tr>
+          <td>What happens if two people edit stock?</td>
+          <td>Phase 1 is single-browser demo persistence; multi-user concurrency comes with the hosted backend.</td>
+        </tr>
+        <tr>
+          <td>When can we go live?</td>
+          <td>After UAT sign-off on Phase 1 flows + hosting decision; manufacturing go-live should wait for BOM/orders if packs are BOM-driven.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Objections / soft pushback</h2>
+    <div class="card">
+      <p><strong>“We already have the old system.”</strong><br />
+      Agree it worked for basics — then show roles, audit, alerts, task comments, roadmap in-product. Phase 1 is the foundation so Phase 2 doesn’t rebuild inventory/tasks again.</p>
+      <p><strong>“Show me production orders.”</strong><br />
+      Greyed Phase 2 is intentional. Walk the bridge diagram: today’s task+stock spine is what orders will drive.</p>
+      <p><strong>“This is only a demo.”</strong><br />
+      Correct for hosting — incorrect for scope. Flows, roles, and UX are the deliverable to approve before hardening.</p>
+    </div>
+
+    <h2>Close the meeting — ask for these outcomes</h2>
+    <ol>
+      <li>Phase 1 preview accepted for UAT with named tester roles.</li>
+      <li>Decision on materials-on-task early vs wait for full BOM.</li>
+      <li>Data approach: migrate SKUs vs clean WattWorks list.</li>
+      <li>Phase 2 kickoff authorization + module order.</li>
+      <li>Next meeting date for UAT feedback.</li>
+    </ol>
+    <div class="say">
+      “If Phase 1 feels right operationally, the next investment should be BOM and production orders —
+      so the board you just used starts itself from a real build plan.”
+    </div>
+
+    <h2>Leave-behind pack</h2>
+    <ul>
+      <li><code>corevia-Phase1-Presentation.html</code> — slides for the room</li>
+      <li><code>corevia-Phase1-Client-Document.html</code> — full scope + every sequence diagram (print to PDF)</li>
+      <li><code>corevia-Meeting-Guide.html</code> — this script (optional to share)</li>
+      <li>GitHub: <code>https://github.com/mohamedamr1028/corevia</code></li>
+    </ul>
+
+    <h2>Personal checklist during the meeting</h2>
+    <div class="card">
+      <ul>
+        <li>□ Don’t drown in features — stick to the story</li>
+        <li>□ Let the client click once (worker board or inventory search)</li>
+        <li>□ Write down every “can it also…” as Phase 1.1 / Phase 2 backlog</li>
+        <li>□ Repeat Phase 2 bridge once, not five times</li>
+        <li>□ End with decisions, not “any questions?” only</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>

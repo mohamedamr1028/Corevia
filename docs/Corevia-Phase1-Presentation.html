@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Corevia — Phase 1 Client Presentation</title>
+  <style>
+    :root {
+      --bg: #0b4f49;
+      --bg2: #0f766e;
+      --ink: #10231f;
+      --muted: #5c6f69;
+      --card: #ffffff;
+      --line: #d5e4de;
+      --accent: #c4f04d;
+      --soft: #eef7f3;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #0a2e2a;
+      color: var(--ink);
+      overflow: hidden;
+    }
+    .deck {
+      height: 100%;
+      display: grid;
+      grid-template-rows: 1fr auto;
+    }
+    .slides {
+      position: relative;
+      height: 100%;
+    }
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+      padding: 48px 64px 72px;
+      background: linear-gradient(180deg, #f7faf8 0%, #eef5f2 100%);
+    }
+    .slide.active { display: flex; flex-direction: column; }
+    .slide.dark {
+      background: linear-gradient(145deg, #083d38 0%, #0f766e 55%, #12634f 100%);
+      color: #fff;
+    }
+    .slide.dark .muted { color: rgba(255,255,255,0.75); }
+    .eyebrow {
+      font-size: 0.85rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--bg2);
+      margin-bottom: 10px;
+    }
+    .slide.dark .eyebrow { color: var(--accent); }
+    h1 {
+      margin: 0 0 12px;
+      font-size: clamp(2rem, 4vw, 3rem);
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      max-width: 18ch;
+    }
+    h2 {
+      margin: 0 0 18px;
+      font-size: clamp(1.6rem, 3vw, 2.3rem);
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      font-size: 1.2rem;
+      max-width: 42rem;
+      line-height: 1.5;
+    }
+    .muted { color: var(--muted); }
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 8px;
+    }
+    .grid3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .slide.dark .card {
+      background: rgba(255,255,255,0.08);
+      border-color: rgba(255,255,255,0.15);
+      color: #fff;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .card p, .card li { margin: 0; font-size: 0.95rem; line-height: 1.45; }
+    ul { margin: 0; padding-left: 1.15rem; }
+    li { margin: 6px 0; }
+    .kpi {
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: var(--bg2);
+      margin: 0;
+    }
+    .slide.dark .kpi { color: var(--accent); }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 12px;
+    }
+    .pill {
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+    .arrow { color: var(--bg2); font-weight: 700; }
+    .footer-bar {
+      position: absolute;
+      left: 64px;
+      right: 64px;
+      bottom: 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .slide.dark .footer-bar { color: rgba(255,255,255,0.65); }
+    .controls {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      align-items: center;
+      padding: 10px;
+      background: #062823;
+      color: #d7ece7;
+      font-size: 0.85rem;
+    }
+    .controls button {
+      border: 0;
+      background: #0f766e;
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .controls button:hover { background: #12857c; }
+    .progress {
+      width: 160px;
+      height: 6px;
+      background: rgba(255,255,255,0.15);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress > span {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+      width: 0%;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      background: #fff;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+    }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+    th { background: #e7f3ef; }
+    tr:last-child td { border-bottom: 0; }
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #d8f3e8;
+      color: #0b4f49;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .soon {
+      background: #eef0f2;
+      color: #6b7280;
+    }
+    @media (max-width: 900px) {
+      .slide { padding: 28px 22px 64px; }
+      .grid2, .grid3 { grid-template-columns: 1fr; }
+      .footer-bar { left: 22px; right: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck">
+    <div class="slides" id="slides">
+
+      <section class="slide dark active" data-title="Title">
+        <div class="eyebrow">WattWorks · Client preview</div>
+        <h1>Corevia</h1>
+        <p class="lead">Phase 1 complete — inventory you can trust, work everyone can see.</p>
+        <div class="grid3" style="margin-top:28px">
+          <div class="card"><h3>Today</h3><p>Phase 1 MVP ready for walkthrough</p></div>
+          <div class="card"><h3>Next</h3><p>Phase 2 manufacturing on the same spine</p></div>
+          <div class="card"><h3>Goal</h3><p>Approve Phase 1 and align Phase 2 scope</p></div>
+        </div>
+        <div class="footer-bar"><span>Confidential</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Agenda">
+        <div class="eyebrow">Agenda</div>
+        <h2>45-minute meeting flow</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>1. Context (5 min)</h3>
+            <p>Why Corevia, what Phase 1 solves vs legacy.</p>
+          </div>
+          <div class="card">
+            <h3>2. Live demo (20 min)</h3>
+            <p>Admin → Supervisor → Worker → Storekeeper story.</p>
+          </div>
+          <div class="card">
+            <h3>3. Sequences &amp; roles (10 min)</h3>
+            <p>Who does what; every key route in the system.</p>
+          </div>
+          <div class="card">
+            <h3>4. Phase 2 &amp; decisions (10 min)</h3>
+            <p>How manufacturing modules add up; open questions.</p>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 2</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Problem">
+        <div class="eyebrow">The problem</div>
+        <h2>Operations need one source of truth</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Pain today</h3>
+            <ul>
+              <li>Stock changes hard to trust end-to-end</li>
+              <li>Work assignment scattered</li>
+              <li>Blocked jobs not visible fast enough</li>
+              <li>Weak audit trail for “who changed what”</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Phase 1 answer</h3>
+            <ul>
+              <li>Item balances + full movement history</li>
+              <li>Unified task board for the floor</li>
+              <li>Alerts when stock or work goes wrong</li>
+              <li>Role-based access + audit log</li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 3</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide dark" data-title="Promise">
+        <div class="eyebrow">Phase 1 promise</div>
+        <h1 style="max-width:22ch">Know the stock. See the work. Prove every change.</h1>
+        <p class="lead muted">Built for WattWorks battery assembly — Cairo timezone, EGP, shop-floor roles.</p>
+        <div class="footer-bar"><span>Slide 4</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Delivered">
+        <div class="eyebrow">Delivered</div>
+        <h2>Phase 1 modules — all live</h2>
+        <div class="grid3">
+          <div class="card"><h3>Dashboard</h3><p>KPIs, charts, alert banner, recent activity</p></div>
+          <div class="card"><h3>Inventory</h3><p>Master + receive/issue/return/adjust</p></div>
+          <div class="card"><h3>Tasks</h3><p>Board/list, assign, comments, history</p></div>
+          <div class="card"><h3>Workers</h3><p>Teams, skills, linked logins</p></div>
+          <div class="card"><h3>Users &amp; Roles</h3><p>Admin / Super / Store / Worker / Viewer</p></div>
+          <div class="card"><h3>Alerts · Audit · Settings</h3><p>Signals, compliance, company policy</p></div>
+        </div>
+        <div class="footer-bar"><span>Slide 5</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Legacy">
+        <div class="eyebrow">Upgrade</div>
+        <h2>More than the legacy system</h2>
+        <table>
+          <thead>
+            <tr><th>Area</th><th>Legacy</th><th>Corevia P1</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Roles</td><td>Simple access</td><td>5 roles, gated actions</td></tr>
+            <tr><td>Stock</td><td>Visibility</td><td>4 movement types + timeline + alerts</td></tr>
+            <tr><td>Work</td><td>Projects view</td><td>Production / inventory / general board</td></tr>
+            <tr><td>Trust</td><td>Limited history</td><td>Comments + full audit log</td></tr>
+            <tr><td>Roadmap</td><td>Outside the app</td><td>Phase 2/3 visible in sidebar</td></tr>
+          </tbody>
+        </table>
+        <div class="footer-bar"><span>Slide 6</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Roles">
+        <div class="eyebrow">People</div>
+        <h2>Who does what</h2>
+        <div class="grid3">
+          <div class="card"><h3>Admin</h3><p>Everything: users, settings, stock, tasks, audit.</p></div>
+          <div class="card"><h3>Supervisor</h3><p>Assign work, manage workers, follow blocked jobs.</p></div>
+          <div class="card"><h3>Storekeeper</h3><p>Item master + all stock movements.</p></div>
+          <div class="card"><h3>Worker</h3><p>Own tasks: status changes + comments.</p></div>
+          <div class="card"><h3>Viewer</h3><p>Read-only oversight for management.</p></div>
+          <div class="card"><h3>Shared</h3><p>Same live board — no parallel spreadsheets.</p></div>
+        </div>
+        <div class="footer-bar"><span>Slide 7</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Hero flow">
+        <div class="eyebrow">Core story</div>
+        <h2>From assignment to done</h2>
+        <div class="flow">
+          <span class="pill">Assign task</span><span class="arrow">→</span>
+          <span class="pill">In progress</span><span class="arrow">→</span>
+          <span class="pill">Blocked + comment</span><span class="arrow">→</span>
+          <span class="pill">Store receives</span><span class="arrow">→</span>
+          <span class="pill">Issue to job</span><span class="arrow">→</span>
+          <span class="pill">Resume → Done</span>
+        </div>
+        <div class="grid2" style="margin-top:22px">
+          <div class="card">
+            <h3>Phase 1 today</h3>
+            <p>Shortage communicated by comment / inventory task. Stock movements can reference the task.</p>
+          </div>
+          <div class="card">
+            <h3>Phase 2 upgrade</h3>
+            <p>Task/order shows required parts (3× A, 2× B…). Shortages auto-alert purchasing/store.</p>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 8</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Inventory">
+        <div class="eyebrow">Inventory</div>
+        <h2>Stock you can defend in an audit</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Movements</h3>
+            <ul>
+              <li>Receipt — goods in</li>
+              <li>Issue — goods out to a job</li>
+              <li>Return — unused back to shelf</li>
+              <li>Adjustment — cycle count correction</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Controls</h3>
+            <ul>
+              <li>Min-stock → alert</li>
+              <li>Optional block negative stock</li>
+              <li>EGP inventory value on dashboard</li>
+              <li>Per-item movement timeline</li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 9</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Tasks">
+        <div class="eyebrow">Tasks</div>
+        <h2>One board for the floor</h2>
+        <div class="flow">
+          <span class="pill">Todo</span><span class="arrow">→</span>
+          <span class="pill">In progress</span><span class="arrow">→</span>
+          <span class="pill">Blocked</span><span class="arrow">→</span>
+          <span class="pill">In progress</span><span class="arrow">→</span>
+          <span class="pill">Done</span>
+        </div>
+        <div class="grid3" style="margin-top:20px">
+          <div class="card"><h3>Types</h3><p>Production · Inventory · General</p></div>
+          <div class="card"><h3>Views</h3><p>Kanban board or list + filters</p></div>
+          <div class="card"><h3>Trace</h3><p>Comments + status history per task</p></div>
+        </div>
+        <div class="footer-bar"><span>Slide 10</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Demo path">
+        <div class="eyebrow">Live demo path</div>
+        <h2>Four logins, one story</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>1. Admin</h3>
+            <p>Dashboard → Users → Settings (negative stock policy).</p>
+          </div>
+          <div class="card">
+            <h3>2. Supervisor</h3>
+            <p>Create task → assign Omar → show board.</p>
+          </div>
+          <div class="card">
+            <h3>3. Worker (Omar)</h3>
+            <p>My tasks → In progress → Blocked + comment.</p>
+          </div>
+          <div class="card">
+            <h3>4. Storekeeper</h3>
+            <p>Alerts → Receipt → Issue linked to task → Worker finishes.</p>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 11</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Sequences">
+        <div class="eyebrow">Coverage</div>
+        <h2>Every route is documented</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Phase 1 routes</h3>
+            <ul>
+              <li>Auth / sign-out</li>
+              <li>Assign → execute → done</li>
+              <li>Blocked ↔ store receive/issue</li>
+              <li>Return &amp; adjustment</li>
+              <li>Low-stock alert lifecycle</li>
+              <li>Users ↔ workers linking</li>
+              <li>Audit investigation</li>
+              <li>Viewer read-only</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Where to find them</h3>
+            <p>Full sequence diagrams are in the Client Document HTML (print to PDF).</p>
+            <p class="muted" style="margin-top:10px">File: docs/corevia-Phase1-Client-Document.html</p>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 12</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Phase 2">
+        <div class="eyebrow">Roadmap</div>
+        <h2>Phase 2 adds manufacturing onto this spine</h2>
+        <div class="grid3">
+          <div class="card"><span class="tag soon">Soon</span><h3>BOM &amp; Recipes</h3><p>Parts list per product</p></div>
+          <div class="card"><span class="tag soon">Soon</span><h3>Production Orders</h3><p>Build jobs from BOM × qty</p></div>
+          <div class="card"><span class="tag soon">Soon</span><h3>Reservations</h3><p>Hold stock for an order</p></div>
+          <div class="card"><span class="tag soon">Soon</span><h3>QC &amp; Rework</h3><p>Fail → rework loop</p></div>
+          <div class="card"><span class="tag soon">Soon</span><h3>Purchasing</h3><p>PO from shortages</p></div>
+          <div class="card"><span class="tag">Live</span><h3>Phase 1 foundation</h3><p>Inventory + Tasks + Alerts</p></div>
+        </div>
+        <div class="footer-bar"><span>Slide 13</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide dark" data-title="P2 story">
+        <div class="eyebrow">Phase 2 story</div>
+        <h2 style="max-width:22ch">“Assemble 10 packs” already knows the parts</h2>
+        <p class="lead">Order → explode BOM → reserve materials → buy what’s short → release worker tasks → QC.</p>
+        <div class="footer-bar"><span>Slide 14</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Phase 3">
+        <div class="eyebrow">Later</div>
+        <h2>Phase 3 — Full ERP</h2>
+        <div class="grid3">
+          <div class="card"><h3>Sales</h3><p>Quotations &amp; orders</p></div>
+          <div class="card"><h3>Finance</h3><p>Receivables &amp; invoicing</p></div>
+          <div class="card"><h3>HR</h3><p>Attendance &amp; payroll</p></div>
+          <div class="card"><h3>Traceability</h3><p>Serial / QR per pack</p></div>
+          <div class="card"><h3>Reporting</h3><p>Advanced cross-module KPIs</p></div>
+          <div class="card"><h3>Shown in UI</h3><p>Greyed in sidebar today</p></div>
+        </div>
+        <div class="footer-bar"><span>Slide 15</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide" data-title="Ask">
+        <div class="eyebrow">Decisions</div>
+        <h2>What we need from you today</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Confirm</h3>
+            <ul>
+              <li>Phase 1 scope accepted for preview/UAT</li>
+              <li>Roles match real WattWorks jobs</li>
+              <li>Demo data direction (migrate vs clean list)</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Choose</h3>
+            <ul>
+              <li>Early “parts on task” before full BOM?</li>
+              <li>Arabic UI timing</li>
+              <li>Authorize Phase 2 kickoff order: BOM → Orders → Reservations</li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bar"><span>Slide 16</span><span>Corevia</span></div>
+      </section>
+
+      <section class="slide dark" data-title="Close">
+        <div class="eyebrow">Thank you</div>
+        <h1>Phase 1 is ready to walk through</h1>
+        <p class="lead">Demo logins are on the next slide · full diagrams in the client document · meeting script in the guide.</p>
+        <div class="footer-bar"><span>Slide 17</span><span>Corevia · WattWorks</span></div>
+      </section>
+
+      <section class="slide" data-title="Logins">
+        <div class="eyebrow">Appendix</div>
+        <h2>Demo accounts</h2>
+        <table>
+          <thead><tr><th>Role</th><th>Email</th><th>Password</th></tr></thead>
+          <tbody>
+            <tr><td>Admin</td><td>admin@wattworks.com</td><td>admin123</td></tr>
+            <tr><td>Supervisor</td><td>sara@wattworks.com</td><td>super123</td></tr>
+            <tr><td>Storekeeper</td><td>ahmed@wattworks.com</td><td>store123</td></tr>
+            <tr><td>Worker</td><td>omar@wattworks.com</td><td>worker123</td></tr>
+            <tr><td>Viewer</td><td>layla@wattworks.com</td><td>view123</td></tr>
+          </tbody>
+        </table>
+        <p class="muted" style="margin-top:16px">App: http://127.0.0.1:5173 · Repo: github.com/mohamedamr1028/corevia</p>
+        <div class="footer-bar"><span>Slide 18</span><span>Corevia</span></div>
+      </section>
+
+    </div>
+
+    <div class="controls">
+      <button type="button" id="prev">← Prev</button>
+      <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+      <span id="counter">1 / 1</span>
+      <button type="button" id="next">Next →</button>
+      <span style="opacity:.7;margin-left:8px">← → keys · F for fullscreen</span>
+    </div>
+  </div>
+
+  <script>
+    const slides = [...document.querySelectorAll('.slide')]
+    let i = 0
+    const counter = document.getElementById('counter')
+    const bar = document.getElementById('bar')
+
+    function show(n) {
+      i = (n + slides.length) % slides.length
+      slides.forEach((s, idx) => s.classList.toggle('active', idx === i))
+      counter.textContent = `${i + 1} / ${slides.length}`
+      bar.style.width = `${((i + 1) / slides.length) * 100}%`
+      document.title = `Corevia — ${slides[i].dataset.title}`
+    }
+
+    document.getElementById('prev').onclick = () => show(i - 1)
+    document.getElementById('next').onclick = () => show(i + 1)
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); show(i + 1) }
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(i - 1) }
+      if (e.key === 'f' || e.key === 'F') {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen()
+        else document.exitFullscreen()
+      }
+      if (e.key === 'Home') show(0)
+      if (e.key === 'End') show(slides.length - 1)
+    })
+    show(0)
+  </script>
+</body>
+</html>

@@ -19,7 +19,7 @@ const emptyItem = {
 }
 
 export function Inventory() {
-  const { state, currentUser, balanceOf, upsertItem, recordStock } = useApp()
+  const { state, currentUser, capability, balanceOf, upsertItem, recordStock } = useApp()
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('all')
   const [onlyLow, setOnlyLow] = useState(false)
@@ -38,7 +38,7 @@ export function Inventory() {
   })
   const [error, setError] = useState<string | null>(null)
 
-  const canEdit = currentUser && ['admin', 'storekeeper'].includes(currentUser.role)
+  const canEdit = currentUser && ['admin', 'storekeeper'].includes(capability)
   const categories = useMemo(
     () => Array.from(new Set(state.items.map((i) => i.category))),
     [state.items],
@@ -267,14 +267,18 @@ export function Inventory() {
             <label className="label">Name</label>
             <input className="field" style={{ width: '100%' }} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </div>
-          <div>
-            <label className="label">Unit</label>
-            <input className="field" style={{ width: '100%' }} required value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
-          </div>
-          <div>
-            <label className="label">Category</label>
-            <input className="field" style={{ width: '100%' }} required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-          </div>
+          <CatalogField
+            label="Unit"
+            value={form.unit}
+            options={Array.from(new Set(state.items.map((i) => i.unit))).sort()}
+            onChange={(unit) => setForm({ ...form, unit })}
+          />
+          <CatalogField
+            label="Category"
+            value={form.category}
+            options={Array.from(new Set(state.items.map((i) => i.category))).sort()}
+            onChange={(category) => setForm({ ...form, category })}
+          />
           <div>
             <label className="label">Unit cost ({state.settings.currency})</label>
             <input className="field" style={{ width: '100%' }} type="number" min={0} step="0.01" required value={form.cost} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })} />
@@ -352,6 +356,62 @@ export function Inventory() {
           </div>
         </form>
       </Modal>
+    </div>
+  )
+}
+
+function CatalogField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: string[]
+  onChange: (value: string) => void
+}) {
+  const known = options.includes(value)
+  const [adding, setAdding] = useState(!known && value !== '')
+
+  return (
+    <div>
+      <label className="label">{label}</label>
+      {adding ? (
+        <input
+          className="field"
+          style={{ width: '100%' }}
+          required
+          value={value}
+          placeholder={`New ${label.toLowerCase()}`}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <select
+          className="select"
+          style={{ width: '100%' }}
+          required
+          value={known ? value : ''}
+          onChange={(e) => {
+            if (e.target.value === '__new') {
+              setAdding(true)
+              onChange('')
+              return
+            }
+            onChange(e.target.value)
+          }}
+        >
+          <option value="" disabled>
+            Select {label.toLowerCase()}
+          </option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+          <option value="__new">Add new…</option>
+        </select>
+      )}
     </div>
   )
 }

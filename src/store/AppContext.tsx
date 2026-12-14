@@ -7,23 +7,36 @@ import {
   type ReactNode,
 } from 'react'
 import { SEED } from '../data/seed'
-import { getBalance, uid } from '../lib/utils'
+import { getBalance, openReward, recipeShortages, rewardDecisions, taskAssignees, uid, workerRewardInPeriod } from '../lib/utils'
+import { actsAs, canEditVisits } from '../lib/permissions'
 import type {
   Alert,
   AppSettings,
   AppState,
   InventoryItem,
+  MediaNote,
   Role,
   StockTxnType,
   Task,
-  TaskPriority,
+  TaskActivity,
+  TaskFollowUp,
   TaskStatus,
+  TaskTemplate,
   TaskType,
+  Quotation,
+  QuoteLine,
+  Invoice,
+  PayrollRun,
+  SerialUnit,
+  Lead,
+  LeadStatus,
   User,
   Worker,
+  Recipe,
+  QcCheck,
+  PurchaseRequest,
+  ProductionOrder,
 } from '../types'
-
-const STORAGE_KEY = 'wattops-next-state-v1'
 
 type StockInput = {
   itemId: string
@@ -38,11 +51,14 @@ type TaskInput = {
   title: string
   description: string
   type: TaskType
-  priority: TaskPriority
-  assigneeId?: string
+  assigneeIds: string[]
+  activity: TaskActivity
   dueDate?: string
   relatedItemId?: string
-}
+  followUps: TaskFollowUp[]
+  templateId?: string
+  recipeId?: string
+} & MediaNote
 
 type AppContextValue = {
   state: AppState
@@ -53,25 +69,148 @@ type AppContextValue = {
   upsertItem: (item: Omit<InventoryItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void
   recordStock: (input: StockInput) => string | null
   createTask: (input: TaskInput) => void
-  updateTaskStatus: (taskId: string, status: TaskStatus) => void
-  addTaskComment: (taskId: string, text: string) => void
-  upsertWorker: (worker: Omit<Worker, 'id'> & { id?: string }) => void
+  saveTaskTemplate: (input: Omit<TaskTemplate, 'id'> & { id?: string }) => void
+  updateTaskStatus: (taskId: string, status: TaskStatus) => string | null
+  raiseOverduePenalties: () => void
+  decideReward: (taskId: string, status: 'approved' | 'rejected', workerId?: string) => void
+  upsertRecipe: (recipe: Omit<Recipe, 'id'> & { id?: string }) => void
+  releaseOrder: (orderId: string) => void
+  createOrder: (recipeId: string, quantity: number) => void
+  addQcCheck: (taskId: string, result: 'pass' | 'fail', notes: string) => void
+  createPurchaseRequest: (itemId: string, quantity: number) => void
+  markPurchaseOrdered: (id: string) => void
+  saveQuote: (customer: string, lines: QuoteLine[]) => void
+  acceptQuote: (id: string) => void
+  deliverQuote: (id: string) => string | null
+  payInvoice: (id: string, amount: number) => void
+  markAttendance: (workerId: string, day: string, present: boolean) => void
+  giveAdvance: (workerId: string, amount: number, date: string, note: string) => void
+  runPayroll: (period: string) => void
+  removePayrollRun: (id: string) => void
+  registerSerials: (orderId: string) => string | null
+  createLead: (input: Omit<Lead, 'id' | 'notes' | 'taskId' | 'createdAt' | 'status'> & { note?: string }) => void
+  updateLead: (
+    id: string,
+    input: Omit<Lead, 'id' | 'notes' | 'taskId' | 'createdAt' | 'status'> & { status?: LeadStatus; note?: string },
+  ) => void
+  addLeadNote: (leadId: string, text: string) => void
+  updateLeadStatus: (leadId: string, status: LeadStatus) => void
+  rescheduleLead: (leadId: string, appointmentAt: string) => void
+  removeFollowUp: (taskId: string, index: number) => void
+  addTaskComment: (taskId: string, text: string, media?: MediaNote) => void
+  upsertWorker: (worker: Omit<Worker, 'id'> & { id?: string; email?: string; password?: string; role?: string }) => void
   upsertUser: (user: Omit<User, 'id' | 'avatarColor'> & { id?: string; avatarColor?: string }) => void
+  savePerson: (input: {
+    userId?: string
+    workerId?: string
+    name: string
+    email: string
+    password?: string
+    role: string
+    active: boolean
+    department: string
+    team: string
+    phone?: string
+    skills: string[]
+    monthlySalary: number
+  }) => string | null
   resolveAlert: (alertId: string) => void
   updateSettings: (patch: Partial<AppSettings>) => void
+  addRole: (name: string, actsAs: Role) => void
+  removeRole: (id: string) => string | null
   balanceOf: (itemId: string) => number
+  capability: Role
+  language: 'en' | 'ar'
+  setLanguage: (language: 'en' | 'ar') => void
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-function loadState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return structuredClone(SEED)
-    return { ...structuredClone(SEED), ...JSON.parse(raw), currentUserId: null }
-  } catch {
-    return structuredClone(SEED)
+function syncWorkerForUser(workers: Worker[], user: User): Worker[] {
+  if (user.role === 'admin') return workers
+  const linked = workers.find((worker) => worker.userId === user.id)
+  if (linked) {
+    return workers.map((worker) =>
+      worker.id === linked.id ? { ...worker, name: user.name, active: user.active } : worker,
+    )
   }
+  return [
+    {
+      id: uid('w'),
+      name: user.name,
+      department: 'Assembly',
+      team: 'Line',
+      userId: user.id,
+      active: user.active,
+      skills: [],
+          dailyWage: 0,
+          monthlySalary: 0,
+    },
+    ...workers,
+  ]
+}
+
+function withWorkerLogins(state: AppState): AppState {
+  let workers = state.workers
+  for (const user of state.users) workers = syncWorkerForUser(workers, user)
+  return { ...state, workers }
+}
+
+function assignVisit(state: AppState, raw?: string) {
+  if (!raw) return { workerId: undefined as string | undefined, workers: state.workers }
+  if (!raw.startsWith('user:')) return { workerId: raw, workers: state.workers }
+  const userId = raw.slice(5)
+  const existing = state.workers.find((worker) => worker.userId === userId)
+  if (existing) return { workerId: existing.id, workers: state.workers }
+  const user = state.users.find((item) => item.id === userId)
+  if (!user) return { workerId: undefined, workers: state.workers }
+  const worker: Worker = {
+    id: uid('w'),
+    name: user.name,
+    phone: '',
+    department: 'Visits',
+    team: 'Visits',
+    userId: user.id,
+    active: true,
+    skills: [],
+    dailyWage: 0,
+    monthlySalary: 0,
+  }
+  return { workerId: worker.id, workers: [worker, ...state.workers] }
+}
+
+function hydrate(parsed: AppState): AppState {
+  const base: AppState = {
+    ...structuredClone(SEED),
+    ...parsed,
+    settings: { ...structuredClone(SEED.settings), ...(parsed.settings ?? {}) },
+    users: parsed.users?.length ? parsed.users : structuredClone(SEED.users),
+    customRoles: parsed.customRoles ?? [],
+    workers: parsed.workers ?? [],
+    items: parsed.items ?? [],
+    transactions: parsed.transactions ?? [],
+    tasks: (parsed.tasks ?? []).map((task) => {
+      if (!task.reward || task.reward.decisions?.length) return task
+      const decisions = rewardDecisions(task)
+      return decisions.length ? { ...task, reward: { ...task.reward, decisions } } : task
+    }),
+    taskTemplates: parsed.taskTemplates ?? [],
+    recipes: parsed.recipes ?? [],
+    productionOrders: parsed.productionOrders ?? [],
+    qcChecks: parsed.qcChecks ?? [],
+    purchaseRequests: parsed.purchaseRequests ?? [],
+    quotations: parsed.quotations ?? [],
+    invoices: parsed.invoices ?? [],
+    attendance: parsed.attendance ?? [],
+    payrollRuns: parsed.payrollRuns ?? [],
+    advances: parsed.advances ?? [],
+    serials: parsed.serials ?? [],
+    leads: parsed.leads ?? [],
+    alerts: parsed.alerts ?? [],
+    audit: parsed.audit ?? [],
+    currentUserId: null,
+  }
+  return withWorkerLogins(base)
 }
 
 function pushAudit(
@@ -119,21 +258,84 @@ function refreshStockAlerts(state: AppState): AppState {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(() => loadState())
+  const [state, setState] = useState<AppState>(() => structuredClone(SEED))
+  const [ready, setReady] = useState(false)
+  const [language, setLanguageState] = useState<'en' | 'ar'>(() => {
+    const saved = localStorage.getItem('corevia-language')
+    return saved === 'ar' || saved === 'en' ? saved : 'en'
+  })
 
   useEffect(() => {
+    let ignore = false
+    ;(async () => {
+      try {
+        const res = await fetch('/api/state')
+        const body = (await res.json()) as { state: AppState | null }
+        if (ignore) return
+        if (!body.state) {
+          const seed = structuredClone(SEED)
+          await fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...seed, currentUserId: null }),
+          })
+          setState(seed)
+        } else {
+          setState(hydrate(body.state))
+        }
+      } catch {
+        if (!ignore) setState(structuredClone(SEED))
+      } finally {
+        if (!ignore) setReady(true)
+      }
+    })()
+    return () => {
+      ignore = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
     const { currentUserId: _uid, ...persistable } = state
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(persistable))
-  }, [state])
+    const handle = setTimeout(() => {
+      fetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(persistable),
+      }).catch(() => {})
+    }, 250)
+    return () => clearTimeout(handle)
+  }, [state, ready])
+
+  useEffect(() => {
+    if (!ready) return
+    if (localStorage.getItem('corevia-language')) return
+    setLanguageState(state.settings.language)
+  }, [ready, state.settings.language])
+
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
+  }, [language])
+
+  function setLanguage(next: 'en' | 'ar') {
+    localStorage.setItem('corevia-language', next)
+    setLanguageState(next)
+  }
 
   const currentUser = useMemo(
     () => state.users.find((u) => u.id === state.currentUserId) ?? null,
     [state.users, state.currentUserId],
   )
 
+  const cap = actsAs(state.customRoles, currentUser?.role)
+
   const api: AppContextValue = {
     state,
     currentUser,
+    capability: cap,
+    language,
+    setLanguage,
     balanceOf: (itemId) => getBalance(itemId, state.transactions),
 
     login(email, password) {
@@ -156,8 +358,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
 
     resetDemo() {
-      localStorage.removeItem(STORAGE_KEY)
-      setState(structuredClone(SEED))
+      const seed = structuredClone(SEED)
+      setState(seed)
     },
 
     upsertItem(input) {
@@ -246,7 +448,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     createTask(input) {
       if (!currentUser) return
-      if (!['admin', 'supervisor'].includes(currentUser.role)) return
+      if (!['admin', 'supervisor'].includes(cap)) return
       setState((s) => {
         const task: Task = {
           id: uid('task'),
@@ -254,11 +456,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           description: input.description,
           type: input.type,
           status: 'todo',
-          priority: input.priority,
-          assigneeId: input.assigneeId,
+          assigneeIds: input.assigneeIds,
+          activity: input.activity,
           creatorId: currentUser.id,
           dueDate: input.dueDate,
-          relatedItemId: input.relatedItemId,
+          relatedItemId: input.activity === 'inventory' ? input.relatedItemId : undefined,
+          followUps: input.followUps,
+          templateId: input.templateId,
+          recipeId: input.recipeId,
+          imageDataUrl: input.imageDataUrl,
+          voiceDataUrl: input.voiceDataUrl,
           comments: [],
           history: [
             {
@@ -280,44 +487,287 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
     },
 
-    updateTaskStatus(taskId, status) {
-      if (!currentUser) return
+    saveTaskTemplate(input) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
       setState((s) => {
-        const tasks = s.tasks.map((t) => {
-          if (t.id !== taskId) return t
-          if (
-            currentUser.role === 'worker' &&
-            t.assigneeId &&
-            s.workers.find((w) => w.id === t.assigneeId)?.userId !== currentUser.id
-          ) {
-            return t
+        const existing = input.id ? s.taskTemplates.find((t) => t.id === input.id) : undefined
+        const template: TaskTemplate = {
+          id: existing?.id ?? uid('tpl'),
+          title: input.title,
+          description: input.description,
+          type: input.type,
+          activity: input.activity,
+          recipeId: input.recipeId,
+          relatedItemId: input.relatedItemId,
+        }
+        const taskTemplates = existing
+          ? s.taskTemplates.map((t) => (t.id === existing.id ? template : t))
+          : [template, ...s.taskTemplates]
+        return pushAudit(
+          { ...s, taskTemplates },
+          currentUser.id,
+          'TASK_TEMPLATE',
+          'tasks',
+          `Saved fixed task: ${template.title}`,
+        )
+      })
+    },
+
+    updateTaskStatus(taskId, status) {
+      if (!currentUser) return 'Not signed in'
+      const current = state.tasks.find((t) => t.id === taskId)
+      if (!current) return null
+      const assigned = taskAssignees(current)
+      if (cap === 'worker' && assigned.length) {
+        const mine = state.workers.some((w) => assigned.includes(w.id) && w.userId === currentUser.id)
+        if (!mine) return 'This task is not assigned to you'
+      }
+      const followUps = current.followUps ?? []
+      const [next, ...rest] = followUps
+      if (status === 'in_progress' && current.status !== 'in_progress' && current.status !== 'done') {
+        const short = recipeShortages(
+          [
+            { title: current.title, recipeId: current.recipeId },
+            ...followUps.map((step) => ({ title: step.title, recipeId: step.recipeId })),
+          ],
+          state.recipes,
+          state.items,
+          state.transactions,
+        )
+        if (short.length) return `Not enough stock to start this chain. ${short.join('; ')}`
+      }
+      const alreadyOpened =
+        !!current.spawnedTaskId ||
+        (!!next &&
+          state.tasks.some(
+            (task) =>
+              task.parentTaskId === current.id &&
+              task.title === next.title &&
+              (task.recipeId ?? '') === (next.recipeId ?? ''),
+          ))
+      if (status === 'done' && current.status !== 'done' && followUps.length && !alreadyOpened && next) {
+        const short = recipeShortages(
+          [
+            { title: next.title, recipeId: next.recipeId },
+            ...rest.map((step) => ({ title: step.title, recipeId: step.recipeId })),
+          ],
+          state.recipes,
+          state.items,
+          state.transactions,
+        )
+        if (short.length) return `Cannot open the next step. ${short.join('; ')}`
+      }
+      setState((s) => {
+        const current = s.tasks.find((t) => t.id === taskId)
+        if (!current) return s
+        const assigned = taskAssignees(current)
+        if (cap === 'worker' && assigned.length) {
+          const mine = s.workers.some(
+            (w) => assigned.includes(w.id) && w.userId === currentUser.id,
+          )
+          if (!mine) return s
+        }
+        const followUps = current.followUps ?? []
+        const chain = [
+          { title: current.title, recipeId: current.recipeId },
+          ...followUps.map((step) => ({ title: step.title, recipeId: step.recipeId })),
+        ]
+        if (status === 'in_progress' && current.status !== 'in_progress' && current.status !== 'done') {
+          const short = recipeShortages(chain, s.recipes, s.items, s.transactions)
+          if (short.length) return s
+        }
+        const [next, ...rest] = followUps
+        const alreadyOpened =
+          !!current.spawnedTaskId ||
+          (!!next &&
+            s.tasks.some(
+              (task) =>
+                task.parentTaskId === current.id &&
+                task.title === next.title &&
+                (task.recipeId ?? '') === (next.recipeId ?? ''),
+            ))
+        if (status === 'done' && current.status !== 'done' && followUps.length && !alreadyOpened) {
+          const remaining = [
+            { title: next.title, recipeId: next.recipeId },
+            ...rest.map((step) => ({ title: step.title, recipeId: step.recipeId })),
+          ]
+          const short = recipeShortages(remaining, s.recipes, s.items, s.transactions)
+          if (short.length) return s
+        }
+        const completedAt = new Date()
+        let spawned: Task | null = null
+        if (status === 'done' && current.status !== 'done' && followUps.length && !alreadyOpened && next) {
+          spawned = {
+            id: uid('task'),
+            title: next.title,
+            description: next.description,
+            type: current.type,
+            status: 'todo',
+            assigneeIds: next.assigneeIds,
+            activity: next.activity,
+            recipeId: next.recipeId,
+            templateId: next.templateId,
+            creatorId: currentUser.id,
+            relatedItemId: next.activity === 'inventory' ? next.relatedItemId : undefined,
+            parentTaskId: current.id,
+            followUps: rest,
+            comments: [],
+            history: [
+              {
+                at: completedAt.toISOString(),
+                text: `Opened automatically after “${current.title}” was completed`,
+                userId: currentUser.id,
+              },
+            ],
+            createdAt: completedAt.toISOString(),
+            updatedAt: completedAt.toISOString(),
           }
+        }
+        let tasks = s.tasks.map((t) => {
+          if (t.id !== taskId) return t
+          let reward = t.reward
+          if (!reward && t.dueDate && status === 'done' && current.status !== 'done') {
+            const early = completedAt.getTime() < new Date(t.dueDate).getTime()
+            reward = openReward(
+              t,
+              early ? 'bonus' : 'penalty',
+              early ? s.settings.bonusAmount : s.settings.penaltyAmount,
+              completedAt.toISOString(),
+            )
+          }
+          const consumeChain = status === 'done' && current.status !== 'done' && followUps.length > 0
           return {
             ...t,
             status,
-            updatedAt: new Date().toISOString(),
+            reward,
+            followUps: consumeChain ? [] : t.followUps,
+            spawnedTaskId: spawned?.id ?? t.spawnedTaskId,
+            updatedAt: completedAt.toISOString(),
             history: [
               ...t.history,
               {
-                at: new Date().toISOString(),
-                text: `Status → ${status}`,
+                at: completedAt.toISOString(),
+                text: reward && reward !== t.reward
+                  ? `Status → ${status} · ${reward.kind} pending admin review`
+                  : `Status → ${status}`,
                 userId: currentUser.id,
               },
             ],
           }
         })
+        if (spawned) tasks = [spawned, ...tasks]
+        const productionOrders = s.productionOrders.map((order) =>
+          status === 'done' && order.taskId === taskId ? { ...order, status: 'done' as const } : order,
+        )
         return pushAudit(
-          { ...s, tasks },
+          { ...s, tasks, productionOrders },
           currentUser.id,
           'TASK_STATUS',
           'tasks',
           `Updated task ${taskId} → ${status}`,
         )
       })
+      return null
     },
 
-    addTaskComment(taskId, text) {
-      if (!currentUser || !text.trim()) return
+    raiseOverduePenalties() {
+      setState((s) => {
+        const now = Date.now()
+        let changed = false
+        const tasks = s.tasks.map((task) => {
+          if (task.reward || task.status === 'done' || !task.dueDate) return task
+          if (new Date(task.dueDate).getTime() >= now) return task
+          changed = true
+          return {
+            ...task,
+            reward: openReward(task, 'penalty', s.settings.penaltyAmount ?? 0, new Date().toISOString()),
+          }
+        })
+        return changed ? { ...s, tasks } : s
+      })
+    },
+
+    decideReward(taskId, status, workerId) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const tasks = s.tasks.map((task) => {
+          if (task.id !== taskId || !task.reward) return task
+          const decisions = rewardDecisions(task)
+          const decidedAt = new Date().toISOString()
+          if (workerId) {
+            if (!decisions.some((item) => item.workerId === workerId && item.status === 'pending')) return task
+            const next = decisions.map((item) =>
+              item.workerId === workerId
+                ? { ...item, status, decidedBy: currentUser.id, decidedAt }
+                : item,
+            )
+            const waiting = next.some((item) => item.status === 'pending')
+            const anyApproved = next.some((item) => item.status === 'approved')
+            const workerName = s.workers.find((worker) => worker.id === workerId)?.name ?? workerId
+            return {
+              ...task,
+              reward: {
+                ...task.reward,
+                decisions: next,
+                status: waiting ? 'pending' : anyApproved ? 'approved' : 'rejected',
+                decidedBy: waiting ? task.reward.decidedBy : currentUser.id,
+                decidedAt: waiting ? task.reward.decidedAt : decidedAt,
+              },
+              history: [
+                ...task.history,
+                {
+                  at: decidedAt,
+                  text: `Admin ${status} the ${task.reward.kind} for ${workerName}`,
+                  userId: currentUser.id,
+                },
+              ],
+            }
+          }
+          if (decisions.length || task.reward.status !== 'pending') return task
+          return {
+            ...task,
+            reward: {
+              ...task.reward,
+              status,
+              decidedBy: currentUser.id,
+              decidedAt,
+            },
+            history: [
+              ...task.history,
+              {
+                at: decidedAt,
+                text: `Admin ${status} the ${task.reward.kind}`,
+                userId: currentUser.id,
+              },
+            ],
+          }
+        })
+        const workerName = workerId ? s.workers.find((worker) => worker.id === workerId)?.name : ''
+        return pushAudit(
+          { ...s, tasks },
+          currentUser.id,
+          'TASK_REWARD',
+          'tasks',
+          workerName ? `${status} reward on ${taskId} for ${workerName}` : `${status} reward on ${taskId}`,
+        )
+      })
+    },
+
+    removeFollowUp(taskId, index) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => ({
+        ...s,
+        tasks: s.tasks.map((task) =>
+          task.id === taskId
+            ? { ...task, followUps: (task.followUps ?? []).filter((_, i) => i !== index), updatedAt: new Date().toISOString() }
+            : task,
+        ),
+      }))
+    },
+
+    addTaskComment(taskId, text, media) {
+      if (!currentUser) return
+      if (!text.trim() && !media?.imageDataUrl && !media?.voiceDataUrl) return
       setState((s) => ({
         ...s,
         tasks: s.tasks.map((t) =>
@@ -330,6 +780,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     id: uid('c'),
                     userId: currentUser.id,
                     text: text.trim(),
+                    imageDataUrl: media?.imageDataUrl,
+                    voiceDataUrl: media?.voiceDataUrl,
                     createdAt: new Date().toISOString(),
                   },
                 ],
@@ -340,25 +792,589 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }))
     },
 
+    upsertRecipe(input) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => {
+        const existing = input.id ? s.recipes.find((recipe) => recipe.id === input.id) : undefined
+        const recipe: Recipe = {
+          id: existing?.id ?? uid('rcp'),
+          name: input.name,
+          outputName: input.outputName,
+          notes: input.notes,
+          lines: input.lines.filter((line) => line.itemId && line.quantity > 0),
+        }
+        const recipes = existing
+          ? s.recipes.map((item) => (item.id === existing.id ? recipe : item))
+          : [recipe, ...s.recipes]
+        return pushAudit(
+          { ...s, recipes },
+          currentUser.id,
+          'RECIPE_SAVE',
+          'recipes',
+          `Saved recipe ${recipe.name}`,
+        )
+      })
+    },
+
+    createOrder(recipeId, quantity) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap) || quantity <= 0) return
+      setState((s) => ({
+        ...s,
+        productionOrders: [
+          {
+            id: uid('po'),
+            recipeId,
+            quantity,
+            status: 'planned',
+            createdAt: new Date().toISOString(),
+          },
+          ...s.productionOrders,
+        ],
+      }))
+    },
+
+    releaseOrder(orderId) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => {
+        const order = s.productionOrders.find((item) => item.id === orderId)
+        const recipe = s.recipes.find((item) => item.id === order?.recipeId)
+        if (!order || !recipe || order.taskId) return s
+        const task: Task = {
+          id: uid('task'),
+          title: `Build ${order.quantity} × ${recipe.outputName}`,
+          description: recipe.notes || `Production order ${order.id} from recipe ${recipe.name}.`,
+          type: 'production',
+          status: 'todo',
+          assigneeIds: [],
+          activity: 'inventory',
+          recipeId: recipe.id,
+          creatorId: currentUser.id,
+          followUps: [],
+          comments: [],
+          history: [
+            {
+              at: new Date().toISOString(),
+              text: `Released from production order ${order.id}`,
+              userId: currentUser.id,
+            },
+          ],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }
+        return pushAudit(
+          {
+            ...s,
+            tasks: [task, ...s.tasks],
+            productionOrders: s.productionOrders.map((item) =>
+              item.id === order.id ? { ...item, status: 'released', taskId: task.id } : item,
+            ),
+          },
+          currentUser.id,
+          'ORDER_RELEASE',
+          'production',
+          `Released ${recipe.name} × ${order.quantity}`,
+        )
+      })
+    },
+
+    addQcCheck(taskId, result, notes) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      const check: QcCheck = {
+        id: uid('qc'),
+        taskId,
+        result,
+        notes,
+        createdAt: new Date().toISOString(),
+      }
+      setState((s) =>
+        pushAudit(
+          { ...s, qcChecks: [check, ...s.qcChecks] },
+          currentUser.id,
+          'QC_CHECK',
+          'quality',
+          `${result} on ${taskId}`,
+        ),
+      )
+    },
+
+    createPurchaseRequest(itemId, quantity) {
+      if (!currentUser || !['admin', 'supervisor', 'storekeeper'].includes(cap)) return
+      const request: PurchaseRequest = {
+        id: uid('pr'),
+        itemId,
+        quantity,
+        status: 'open',
+        createdAt: new Date().toISOString(),
+      }
+      setState((s) => ({ ...s, purchaseRequests: [request, ...s.purchaseRequests] }))
+    },
+
+    markPurchaseOrdered(id) {
+      if (!currentUser || !['admin', 'supervisor', 'storekeeper'].includes(cap)) return
+      setState((s) => ({
+        ...s,
+        purchaseRequests: s.purchaseRequests.map((request) =>
+          request.id === id ? { ...request, status: 'ordered' } : request,
+        ),
+      }))
+    },
+
+    saveQuote(customer, lines) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      const quote: Quotation = {
+        id: uid('qt'),
+        customer,
+        status: 'draft',
+        lines: lines.filter((line) => line.quantity > 0 && (line.recipeId || line.itemId)),
+        orderIds: [],
+        createdAt: new Date().toISOString(),
+      }
+      setState((s) =>
+        pushAudit({ ...s, quotations: [quote, ...s.quotations] }, currentUser.id, 'QUOTE', 'sales', `Quote for ${customer}`),
+      )
+    },
+
+    acceptQuote(id) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => {
+        const quote = s.quotations.find((item) => item.id === id)
+        if (!quote || quote.status !== 'draft') return s
+        const orders: ProductionOrder[] = []
+        for (const line of quote.lines) {
+          if (!line.recipeId) continue
+          orders.push({
+            id: uid('po'),
+            recipeId: line.recipeId,
+            quantity: line.quantity,
+            status: 'planned',
+            createdAt: new Date().toISOString(),
+          })
+        }
+        return pushAudit(
+          {
+            ...s,
+            productionOrders: [...orders, ...s.productionOrders],
+            quotations: s.quotations.map((item) =>
+              item.id === id ? { ...item, status: 'accepted', orderIds: orders.map((order) => order.id) } : item,
+            ),
+          },
+          currentUser.id,
+          'QUOTE_ACCEPT',
+          'sales',
+          `Accepted quote ${id}`,
+        )
+      })
+    },
+
+    deliverQuote(id) {
+      if (!currentUser || !['admin', 'supervisor', 'storekeeper'].includes(cap)) return 'Not allowed'
+      let error: string | null = null
+      setState((s) => {
+        const quote = s.quotations.find((item) => item.id === id)
+        if (!quote || quote.status !== 'accepted') {
+          error = 'Only an accepted quote can be delivered'
+          return s
+        }
+        const orders = s.productionOrders.filter((order) => quote.orderIds.includes(order.id))
+        if (orders.some((order) => order.status !== 'done')) {
+          error = 'Finish the production orders for this quote first'
+          return s
+        }
+        let transactions = s.transactions
+        for (const line of quote.lines) {
+          if (!line.itemId) continue
+          const bal = getBalance(line.itemId, transactions)
+          if (bal < line.quantity && !s.settings.allowNegativeStock) {
+            error = 'Not enough stock to deliver this quote'
+            return s
+          }
+          transactions = [
+            {
+              id: uid('txn'),
+              itemId: line.itemId,
+              type: 'issue',
+              quantity: line.quantity,
+              balanceAfter: bal - line.quantity,
+              reference: quote.id,
+              userId: currentUser.id,
+              createdAt: new Date().toISOString(),
+            },
+            ...transactions,
+          ]
+        }
+        const amount = quote.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)
+        const invoice: Invoice = {
+          id: uid('inv'),
+          quotationId: quote.id,
+          customer: quote.customer,
+          amount,
+          paid: 0,
+          createdAt: new Date().toISOString(),
+        }
+        return pushAudit(
+          {
+            ...s,
+            transactions,
+            invoices: [invoice, ...s.invoices],
+            quotations: s.quotations.map((item) =>
+              item.id === id ? { ...item, status: 'delivered', invoiceId: invoice.id } : item,
+            ),
+          },
+          currentUser.id,
+          'DELIVER',
+          'sales',
+          `Delivered ${quote.customer}`,
+        )
+      })
+      return error
+    },
+
+    payInvoice(id, amount) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => ({
+        ...s,
+        invoices: s.invoices.map((invoice) =>
+          invoice.id === id ? { ...invoice, paid: Math.min(invoice.amount, invoice.paid + amount) } : invoice,
+        ),
+      }))
+    },
+
+    markAttendance(workerId, day, present) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => {
+        const existing = s.attendance.find((mark) => mark.workerId === workerId && mark.day === day)
+        const attendance = existing
+          ? s.attendance.map((mark) => (mark.id === existing.id ? { ...mark, present } : mark))
+          : [{ id: uid('att'), workerId, day, present }, ...s.attendance]
+        return { ...s, attendance }
+      })
+    },
+
+    giveAdvance(workerId, amount, date, note) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap) || amount <= 0 || !date) return
+      setState((s) =>
+        pushAudit(
+          {
+            ...s,
+            advances: [
+              { id: uid('adv'), workerId, amount, date, note: note.trim(), createdAt: new Date().toISOString() },
+              ...s.advances,
+            ],
+          },
+          currentUser.id,
+          'ADVANCE',
+          'payroll',
+          `Salary advance ${amount}`,
+        ),
+      )
+    },
+
+    runPayroll(period) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const appliedIds = new Set<string>()
+        const lines = s.workers.filter((worker) => worker.active).map((worker) => {
+          const days = s.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
+          const wage = worker.monthlySalary ?? 0
+          const mine = s.tasks.filter((task) => workerRewardInPeriod(task, worker.id, period))
+          const bonus = mine.filter((task) => task.reward?.kind === 'bonus').reduce((sum, task) => sum + (task.reward?.amount ?? 0), 0)
+          const penalty = mine.filter((task) => task.reward?.kind === 'penalty').reduce((sum, task) => sum + (task.reward?.amount ?? 0), 0)
+          const open = s.advances.filter((advance) => advance.workerId === worker.id && !advance.payrollRunId && advance.date.startsWith(period))
+          open.forEach((advance) => appliedIds.add(advance.id))
+          const advance = open.reduce((sum, item) => sum + item.amount, 0)
+          return { workerId: worker.id, days, wage, bonus, penalty, advance, net: wage + bonus - penalty - advance }
+        })
+        const run: PayrollRun = { id: uid('pay'), period, lines, createdAt: new Date().toISOString() }
+        return pushAudit(
+          {
+            ...s,
+            payrollRuns: [run, ...s.payrollRuns],
+            advances: s.advances.map((item) => (appliedIds.has(item.id) ? { ...item, payrollRunId: run.id } : item)),
+          },
+          currentUser.id,
+          'PAYROLL',
+          'payroll',
+          `Payroll ${period}`,
+        )
+      })
+    },
+
+    removePayrollRun(id) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const run = s.payrollRuns.find((item) => item.id === id)
+        if (!run) return s
+        return pushAudit(
+          {
+            ...s,
+            payrollRuns: s.payrollRuns.filter((item) => item.id !== id),
+            advances: s.advances.map((item) => (item.payrollRunId === id ? { ...item, payrollRunId: undefined } : item)),
+          },
+          currentUser.id,
+          'PAYROLL_DELETE',
+          'payroll',
+          `Removed payroll ${run.period}`,
+        )
+      })
+    },
+
+    registerSerials(orderId) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return 'Not allowed'
+      let error: string | null = null
+      setState((s) => {
+        const order = s.productionOrders.find((item) => item.id === orderId)
+        if (!order || order.status !== 'done') {
+          error = 'The production order has to be finished first'
+          return s
+        }
+        const passed = s.qcChecks.some((check) => check.taskId === order.taskId && check.result === 'pass')
+        if (!passed) {
+          error = 'Record a QC pass on the order task before printing serials'
+          return s
+        }
+        if (s.serials.some((unit) => unit.orderId === order.id)) {
+          error = 'Serials already exist for this order'
+          return s
+        }
+        const serials: SerialUnit[] = Array.from({ length: order.quantity }, (_, index) => ({
+          id: uid('sn'),
+          code: `${order.recipeId.slice(-4).toUpperCase()}-${order.id.slice(-4).toUpperCase()}-${String(index + 1).padStart(3, '0')}`,
+          recipeId: order.recipeId,
+          taskId: order.taskId,
+          orderId: order.id,
+          createdAt: new Date().toISOString(),
+        }))
+        return pushAudit(
+          { ...s, serials: [...serials, ...s.serials] },
+          currentUser.id,
+          'SERIALS',
+          'trace',
+          `Registered ${serials.length} serials for ${order.id}`,
+        )
+      })
+      return error
+    },
+
+    createLead(input) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => {
+        const assigned = assignVisit(s, input.workerId)
+        const taskId = uid('task')
+        const leadId = uid('lead')
+        const serviceLabel =
+          input.service === 'battery_change' ? 'Battery change' : input.service === 'service' ? 'Service visit' : 'Inspection'
+        const address = [input.street, input.city, input.area].filter(Boolean).join(', ')
+        const task: Task = {
+          id: taskId,
+          title: `${serviceLabel}: ${input.firstName} ${input.lastName}`,
+          description: `${address}\n${input.phone}${input.note ? `\n${input.note}` : ''}`,
+          type: 'general',
+          status: 'todo',
+          assigneeIds: assigned.workerId ? [assigned.workerId] : [],
+          activity: 'general',
+          creatorId: currentUser.id,
+          dueDate: new Date(input.appointmentAt).toISOString(),
+          followUps: [],
+          comments: [],
+          history: [{ at: new Date().toISOString(), text: 'Opened from a service lead', userId: currentUser.id }],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }
+        const lead: Lead = {
+          id: leadId,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          phone: input.phone,
+          email: input.email,
+          street: input.street,
+          city: input.city,
+          area: input.area,
+          service: input.service,
+          appointmentAt: new Date(input.appointmentAt).toISOString(),
+          workerId: assigned.workerId,
+          status: 'scheduled',
+          photoDataUrl: input.photoDataUrl,
+          notes: input.note
+            ? [{ id: uid('ln'), userId: currentUser.id, text: input.note, createdAt: new Date().toISOString() }]
+            : [],
+          taskId,
+          createdAt: new Date().toISOString(),
+        }
+        return pushAudit(
+          { ...s, workers: assigned.workers, leads: [lead, ...s.leads], tasks: [task, ...s.tasks] },
+          currentUser.id,
+          'LEAD',
+          'leads',
+          `Lead ${lead.firstName} ${lead.lastName}`,
+        )
+      })
+    },
+
+    updateLead(id, input) {
+      if (!currentUser || !canEditVisits(cap)) return
+      const parsed = new Date(input.appointmentAt)
+      if (Number.isNaN(parsed.getTime())) return
+      setState((s) => {
+        const lead = s.leads.find((item) => item.id === id)
+        if (!lead) return s
+        const assigned = assignVisit(s, input.workerId)
+        const appointmentAt = parsed.toISOString()
+        const status = input.status ?? lead.status
+        const note = input.note?.trim()
+        const serviceLabel =
+          input.service === 'battery_change' ? 'Battery change' : input.service === 'service' ? 'Service visit' : 'Inspection'
+        const address = [input.street, input.city, input.area].filter(Boolean).join(', ')
+        const taskStatus =
+          status === 'done'
+            ? ('done' as const)
+            : status === 'cancelled'
+              ? ('blocked' as const)
+              : status === 'on_site'
+                ? ('in_progress' as const)
+                : ('todo' as const)
+        return pushAudit(
+          {
+            ...s,
+            workers: assigned.workers,
+            leads: s.leads.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    firstName: input.firstName,
+                    lastName: input.lastName,
+                    phone: input.phone,
+                    email: input.email,
+                    street: input.street,
+                    city: input.city,
+                    area: input.area,
+                    service: input.service,
+                    appointmentAt,
+                    workerId: assigned.workerId,
+                    photoDataUrl: input.photoDataUrl,
+                    status,
+                    notes: note
+                      ? [...item.notes, { id: uid('ln'), userId: currentUser.id, text: note, createdAt: new Date().toISOString() }]
+                      : item.notes,
+                  }
+                : item,
+            ),
+            tasks: s.tasks.map((task) =>
+              task.id === lead.taskId
+                ? {
+                    ...task,
+                    title: `${serviceLabel}: ${input.firstName} ${input.lastName}`,
+                    description: `${address}\n${input.phone}`,
+                    dueDate: appointmentAt,
+                    assigneeIds: assigned.workerId ? [assigned.workerId] : [],
+                    status: status !== lead.status ? taskStatus : task.status,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : task,
+            ),
+          },
+          currentUser.id,
+          'LEAD_UPDATE',
+          'leads',
+          `Updated ${input.firstName} ${input.lastName}`,
+        )
+      })
+    },
+
+    addLeadNote(leadId, text) {
+      if (!currentUser || !text.trim()) return
+      setState((s) => ({
+        ...s,
+        leads: s.leads.map((lead) =>
+          lead.id === leadId
+            ? {
+                ...lead,
+                notes: [...lead.notes, { id: uid('ln'), userId: currentUser.id, text: text.trim(), createdAt: new Date().toISOString() }],
+              }
+            : lead,
+        ),
+      }))
+    },
+
+    updateLeadStatus(leadId, status) {
+      if (!currentUser || !canEditVisits(cap)) return
+      setState((s) => {
+        const lead = s.leads.find((item) => item.id === leadId)
+        const tasks =
+          lead?.taskId && (status === 'done' || status === 'cancelled')
+            ? s.tasks.map((task) =>
+                task.id === lead.taskId ? { ...task, status: status === 'done' ? 'done' as const : 'blocked' as const, updatedAt: new Date().toISOString() } : task,
+              )
+            : s.tasks
+        return {
+          ...s,
+          tasks,
+          leads: s.leads.map((item) => (item.id === leadId ? { ...item, status } : item)),
+        }
+      })
+    },
+
+    rescheduleLead(leadId, appointmentAt) {
+      if (!currentUser || !canEditVisits(cap)) return
+      const parsed = new Date(appointmentAt)
+      if (Number.isNaN(parsed.getTime())) return
+      const nextAt = parsed.toISOString()
+      setState((s) => {
+        const lead = s.leads.find((item) => item.id === leadId)
+        if (!lead) return s
+        return pushAudit(
+          {
+            ...s,
+            leads: s.leads.map((item) => (item.id === leadId ? { ...item, appointmentAt: nextAt } : item)),
+            tasks: s.tasks.map((task) =>
+              task.id === lead.taskId ? { ...task, dueDate: nextAt, updatedAt: new Date().toISOString() } : task,
+            ),
+          },
+          currentUser.id,
+          'LEAD_RESCHEDULE',
+          'leads',
+          `Rescheduled ${lead.firstName} ${lead.lastName}`,
+        )
+      })
+    },
+
     upsertWorker(input) {
-      if (!currentUser || !['admin', 'supervisor'].includes(currentUser.role)) return
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
       setState((s) => {
         const existing = input.id ? s.workers.find((w) => w.id === input.id) : null
+        let users = s.users
+        let userId = input.userId || existing?.userId
+        if (cap === 'admin' && input.email?.trim()) {
+          const email = input.email.trim()
+          const linked = userId ? users.find((user) => user.id === userId) : users.find((user) => user.email.toLowerCase() === email.toLowerCase())
+          const user: User = {
+            id: linked?.id ?? uid('u'),
+            name: input.name,
+            email,
+            role: input.role || linked?.role || 'worker',
+            password: input.password || linked?.password || 'changeme',
+            active: input.active,
+            avatarColor: linked?.avatarColor || '#0F766E',
+          }
+          users = linked ? users.map((item) => (item.id === linked.id ? user : item)) : [user, ...users]
+          userId = user.id
+        }
         const worker: Worker = {
           id: existing?.id ?? uid('w'),
           name: input.name,
           department: input.department,
           team: input.team,
           active: input.active,
-          userId: input.userId,
+          userId,
           phone: input.phone,
           skills: input.skills,
+          dailyWage: input.dailyWage,
+          monthlySalary: input.monthlySalary,
         }
         const workers = existing
           ? s.workers.map((w) => (w.id === existing.id ? worker : w))
           : [worker, ...s.workers]
         return pushAudit(
-          { ...s, workers },
+          { ...s, users, workers },
           currentUser.id,
           existing ? 'WORKER_UPDATE' : 'WORKER_CREATE',
           'workers',
@@ -367,8 +1383,88 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
     },
 
+    savePerson(input) {
+      if (!currentUser) return 'Sign in first'
+      const isAdmin = cap === 'admin'
+      const canEdit = isAdmin || cap === 'supervisor'
+      if (!canEdit) return 'Not allowed'
+      const creating = !input.userId && !input.workerId
+      if (creating && !isAdmin) return 'Only an admin can add a person'
+      const name = input.name.trim()
+      if (!name) return 'Name is required'
+      const email = input.email.trim()
+      const existingUser = input.userId
+        ? state.users.find((user) => user.id === input.userId)
+        : input.workerId
+          ? state.users.find((user) => user.id === state.workers.find((worker) => worker.id === input.workerId)?.userId)
+          : undefined
+      if (isAdmin) {
+        if (!email) return 'Login email is required'
+        if (creating && !input.password) return 'Password is required'
+        const clash = state.users.find((user) => user.email.toLowerCase() === email.toLowerCase() && user.id !== existingUser?.id)
+        if (clash) return 'That email is already used'
+      } else if (!existingUser && !input.workerId) {
+        return 'Only an admin can add a login'
+      }
+      setState((s) => {
+        let users = s.users
+        let user = existingUser ? users.find((item) => item.id === existingUser.id) : undefined
+        if (isAdmin) {
+          const next: User = {
+            id: user?.id ?? uid('u'),
+            name,
+            email,
+            role: input.role || user?.role || 'worker',
+            password: input.password || user?.password || 'changeme',
+            active: input.active,
+            avatarColor: user?.avatarColor || '#0F766E',
+          }
+          users = user ? users.map((item) => (item.id === user!.id ? next : item)) : [next, ...users]
+          user = next
+        } else if (user) {
+          user = { ...user, name, active: input.active }
+          users = users.map((item) => (item.id === user!.id ? user! : item))
+        }
+        const role = user?.role ?? input.role
+        let workers = s.workers
+        const linked = (input.workerId ? workers.find((worker) => worker.id === input.workerId) : undefined)
+          ?? (user ? workers.find((worker) => worker.userId === user.id) : undefined)
+        if (role === 'admin') {
+          if (linked) {
+            workers = workers.map((worker) => (
+              worker.id === linked.id ? { ...worker, name, active: false } : worker
+            ))
+          }
+        } else {
+          const worker: Worker = {
+            id: linked?.id ?? uid('w'),
+            name,
+            department: input.department.trim() || linked?.department || 'Assembly',
+            team: input.team.trim() || linked?.team || 'Line',
+            active: user ? user.active : input.active,
+            userId: user?.id ?? linked?.userId,
+            phone: input.phone,
+            skills: input.skills,
+            dailyWage: linked?.dailyWage ?? 0,
+            monthlySalary: input.monthlySalary,
+          }
+          workers = linked
+            ? workers.map((item) => (item.id === linked.id ? worker : item))
+            : [worker, ...workers]
+        }
+        return pushAudit(
+          { ...s, users, workers },
+          currentUser.id,
+          creating ? 'PERSON_CREATE' : 'PERSON_UPDATE',
+          'workers',
+          `${creating ? 'Added' : 'Updated'} ${name}`,
+        )
+      })
+      return null
+    },
+
     upsertUser(input) {
-      if (!currentUser || currentUser.role !== 'admin') return
+      if (!currentUser || cap !== 'admin') return
       setState((s) => {
         const existing = input.id ? s.users.find((u) => u.id === input.id) : null
         const user: User = {
@@ -384,7 +1480,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ? s.users.map((u) => (u.id === existing.id ? user : u))
           : [user, ...s.users]
         return pushAudit(
-          { ...s, users },
+          { ...s, users, workers: syncWorkerForUser(s.workers, user) },
           currentUser.id,
           existing ? 'USER_UPDATE' : 'USER_CREATE',
           'users',
@@ -401,7 +1497,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
 
     updateSettings(patch) {
-      if (!currentUser || currentUser.role !== 'admin') return
+      if (!currentUser || cap !== 'admin') return
       setState((s) =>
         pushAudit(
           { ...s, settings: { ...s.settings, ...patch } },
@@ -412,6 +1508,53 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       )
     },
+
+    addRole(name, like) {
+      if (!currentUser || cap !== 'admin') return
+      const trimmed = name.trim()
+      if (!trimmed) return
+      setState((s) => {
+        const role = { id: uid('role'), name: trimmed, actsAs: like }
+        const copied = s.settings.screenAccess?.[like]
+        const settings = copied
+          ? { ...s.settings, screenAccess: { ...s.settings.screenAccess, [role.id]: copied } }
+          : s.settings
+        return pushAudit(
+          { ...s, settings, customRoles: [...s.customRoles, role] },
+          currentUser.id,
+          'ROLE_CREATE',
+          'users',
+          `Added role ${trimmed}`,
+        )
+      })
+    },
+
+    removeRole(id) {
+      if (!currentUser || cap !== 'admin') return 'Not allowed'
+      if (state.users.some((user) => user.role === id)) return 'A user still has this role'
+      setState((s) => {
+        const role = s.customRoles.find((item) => item.id === id)
+        if (!role) return s
+        const screenAccess = { ...s.settings.screenAccess }
+        delete screenAccess[id]
+        return pushAudit(
+          {
+            ...s,
+            customRoles: s.customRoles.filter((item) => item.id !== id),
+            settings: { ...s.settings, screenAccess },
+          },
+          currentUser.id,
+          'ROLE_DELETE',
+          'users',
+          `Removed role ${role.name}`,
+        )
+      })
+      return null
+    },
+  }
+
+  if (!ready) {
+    return <div className="empty" style={{ padding: 48 }}>Loading the workspace…</div>
   }
 
   return <AppContext.Provider value={api}>{children}</AppContext.Provider>

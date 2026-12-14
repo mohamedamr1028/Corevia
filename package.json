@@ -1,10 +1,10 @@
 {
-  "name": "wattops-next",
+  "name": "corevia",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
@@ -27,5 +27,5 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   },
-  "description": "WattOps Next — Manufacturing ERP Phase 1 for WattWorks"
+  "description": "Corevia Energy — operations for tasks, stock, production, and service visits."
 }

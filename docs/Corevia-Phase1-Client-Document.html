@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Corevia — Phase 1 Client Document</title>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#d8f3e8',
+        primaryTextColor: '#0f2f28',
+        primaryBorderColor: '#0f766e',
+        lineColor: '#0f766e',
+        secondaryColor: '#f4f7f5',
+        tertiaryColor: '#ffffff',
+        fontFamily: 'Segoe UI, system-ui, sans-serif',
+      },
+    })
+  </script>
+  <style>
+    :root {
+      --ink: #13231f;
+      --muted: #5b6e68;
+      --line: #d7e3dd;
+      --bg: #f6f8f7;
+      --card: #ffffff;
+      --brand: #0f766e;
+      --brand-dark: #0b4f49;
+      --accent: #c4f04d;
+      --warn: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 40px 24px 80px; }
+    .cover {
+      background: linear-gradient(145deg, #0b4f49 0%, #0f766e 55%, #147a5f 100%);
+      color: #fff;
+      border-radius: 20px;
+      padding: 40px 36px;
+      margin-bottom: 32px;
+    }
+    .cover .eyebrow {
+      display: inline-block;
+      background: rgba(196, 240, 77, 0.2);
+      color: var(--accent);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    .cover h1 { margin: 0 0 8px; font-size: 2.2rem; letter-spacing: -0.02em; }
+    .cover p { margin: 0; opacity: 0.9; max-width: 620px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 22px; font-size: 0.9rem; opacity: 0.85; }
+    h2 {
+      margin: 40px 0 12px;
+      font-size: 1.45rem;
+      color: var(--brand-dark);
+      border-bottom: 2px solid var(--line);
+      padding-bottom: 8px;
+    }
+    h3 { margin: 28px 0 10px; font-size: 1.1rem; color: var(--brand); }
+    h4 { margin: 18px 0 8px; font-size: 1rem; }
+    p, li { color: var(--ink); }
+    .muted { color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin: 14px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th { background: #e8f4f0; color: var(--brand-dark); font-weight: 600; }
+    tr:last-child td { border-bottom: 0; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .live { background: #d8f3e8; color: #0b4f49; }
+    .soon { background: #f3f4f6; color: #6b7280; }
+    .mermaid {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      margin: 12px 0 24px;
+      overflow-x: auto;
+    }
+    .toc a { color: var(--brand); text-decoration: none; }
+    .toc a:hover { text-decoration: underline; }
+    .toc li { margin: 4px 0; }
+    .print-hint {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+    @media print {
+      body { background: #fff; }
+      .cover { break-after: page; }
+      .mermaid { break-inside: avoid; }
+      .print-hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="cover">
+      <div class="eyebrow">WattWorks · Confidential</div>
+      <h1>Corevia — Phase 1 Delivery Pack</h1>
+      <p>
+        Client preview of the Phase 1 Manufacturing Operations platform:
+        inventory you can trust, work everyone can see, and a clear path into Phase 2 manufacturing.
+      </p>
+      <div class="meta">
+        <span>Version: Phase 1 MVP</span>
+        <span>Date: 29 Nov 2026</span>
+        <span>Demo: http://127.0.0.1:5173</span>
+        <span>Repo: github.com/mohamedamr1028/corevia</span>
+      </div>
+    </header>
+
+    <p class="print-hint">Tip: open this file in Chrome → Ctrl+P → Save as PDF for a shareable document. Sequence diagrams render automatically.</p>
+
+    <nav class="card toc">
+      <strong>Contents</strong>
+      <ol>
+        <li><a href="#exec">Executive summary</a></li>
+        <li><a href="#done">What is delivered in Phase 1</a></li>
+        <li><a href="#vs">Beyond the legacy system</a></li>
+        <li><a href="#roles">Roles &amp; permissions</a></li>
+        <li><a href="#seq">Full sequence diagrams (every route)</a></li>
+        <li><a href="#phase2">How Phase 2 extends these workflows</a></li>
+        <li><a href="#phase3">Phase 3 glimpse</a></li>
+        <li><a href="#demo">Demo accounts</a></li>
+        <li><a href="#accept">Suggested acceptance criteria</a></li>
+        <li><a href="#open">Open decisions for the client</a></li>
+      </ol>
+    </nav>
+
+    <h2 id="exec">1. Executive summary</h2>
+    <p>
+      <strong>Corevia</strong> is the next-generation operations system for WattWorks lithium battery assembly.
+      Phase 1 replaces fragmented day-to-day control with one workspace for stock, tasks, people, alerts, and audit.
+    </p>
+    <div class="card">
+      <p style="margin:0"><strong>Phase 1 promise:</strong> know what is in stock, who is working on what, what is blocked, and who changed anything — with role-based access.</p>
+      <p class="muted" style="margin:10px 0 0"><strong>Phase 2 promise:</strong> connect that same task board to BOMs, production orders, material reservations, QC, and purchasing so “assemble this pack” automatically knows which parts are required.</p>
+    </div>
+
+    <h2 id="done">2. What is delivered in Phase 1</h2>
+    <table>
+      <thead>
+        <tr><th>Module</th><th>Status</th><th>Capabilities</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Login &amp; roles</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Admin, Supervisor, Storekeeper, Worker, Viewer with role-gated actions</td>
+        </tr>
+        <tr>
+          <td>Dashboard</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Open/overdue tasks, low stock, inventory value (EGP), movement mix chart, recent activity, alert banner</td>
+        </tr>
+        <tr>
+          <td>Inventory</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Item master, search/filter, low-stock flag, receive / issue / return / adjustment, balance timeline, task-linked issues, negative-stock policy</td>
+        </tr>
+        <tr>
+          <td>Tasks</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Production / inventory / general types; board + list; priority &amp; due date; assign workers; status workflow; comments &amp; history</td>
+        </tr>
+        <tr>
+          <td>Workers</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Department, team, skills, phone, active flag, optional link to login user (“My tasks”)</td>
+        </tr>
+        <tr>
+          <td>Users &amp; Roles</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Create/edit accounts, assign roles, activate/deactivate (Admin)</td>
+        </tr>
+        <tr>
+          <td>Alerts</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Low-stock and operational alerts with severity, resolve action, sidebar badge</td>
+        </tr>
+        <tr>
+          <td>Audit Log</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Who / what / when / module filter for compliance</td>
+        </tr>
+        <tr>
+          <td>Settings</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Company, currency, timezone, language prep, negative stock policy</td>
+        </tr>
+        <tr>
+          <td>Roadmap sidebar</td>
+          <td><span class="badge live">Live</span></td>
+          <td>Phase 2 Manufacturing &amp; Phase 3 Full ERP visible but greyed (“Soon”)</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>Task status workflow (Phase 1)</h3>
+    <div class="mermaid">
+flowchart LR
+  Todo --> InProgress[In progress]
+  InProgress --> Blocked
+  Blocked --> InProgress
+  InProgress --> Done
+  Todo --> Done
+    </div>
+
+    <h2 id="vs">3. Beyond the legacy system</h2>
+    <table>
+      <thead>
+        <tr><th>Area</th><th>Legacy (observed)</th><th>Corevia Phase 1</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Access control</td><td>Limited / simpler access model</td><td>Five roles with gated create/edit actions</td></tr>
+        <tr><td>Inventory</td><td>Stock visibility</td><td>Full movement types + timeline + low-stock alerts + EGP value</td></tr>
+        <tr><td>Work</td><td>Projects-oriented view</td><td>Unified task board for production, inventory &amp; general work</td></tr>
+        <tr><td>Accountability</td><td>Limited history</td><td>Comments, task history, system-wide audit log</td></tr>
+        <tr><td>Operations signal</td><td>Basic screens</td><td>Dashboard KPIs + alert center + badge counts</td></tr>
+        <tr><td>Roadmap</td><td>Not shown in product</td><td>Phase 2/3 modules visible as upcoming so client sees the plan</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="roles">4. Roles &amp; permissions matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Action</th>
+          <th>Admin</th>
+          <th>Supervisor</th>
+          <th>Storekeeper</th>
+          <th>Worker</th>
+          <th>Viewer</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>View dashboard / tasks / inventory / alerts / audit</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+        <tr><td>Create / assign tasks</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>Update task status &amp; comments</td><td>✓</td><td>✓</td><td>✓</td><td>✓ (own)</td><td>—</td></tr>
+        <tr><td>Manage workers</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>Manage users &amp; roles</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>Create items / post stock movements</td><td>✓</td><td>—</td><td>✓</td><td>—</td><td>—</td></tr>
+        <tr><td>Resolve alerts</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>—</td></tr>
+        <tr><td>Change settings</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="seq">5. Full sequence diagrams — every possible route</h2>
+    <p class="muted">These are the operational paths the Phase 1 system supports today. Phase 2 additions are noted where they will plug in.</p>
+
+    <h3>5.1 Authentication</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor U as User
+  participant L as Login
+  participant App as Corevia
+  participant Audit as Audit Log
+
+  U->>L: Enter email + password
+  alt Valid credentials and active account
+    L->>App: Create session (role loaded)
+    App->>Audit: Record sign-in
+    App-->>U: Open Dashboard (role-aware)
+  else Invalid or inactive
+    L-->>U: Show error, stay on login
+  end
+  U->>App: Sign out
+  App-->>U: Return to login
+    </div>
+
+    <h3>5.2 Admin / Supervisor assigns work to a worker</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor S as Admin or Supervisor
+  actor W as Worker
+  participant Tasks as Tasks module
+  participant Dash as Dashboard
+
+  S->>Tasks: Create task (type, priority, due date)
+  S->>Tasks: Assign worker
+  Tasks-->>W: Task appears in My tasks (Todo)
+  Tasks-->>Dash: Open tasks count updates
+  Note over Tasks: Phase 2+: attach BOM lines (3× A, 2× B, 1× C)
+    </div>
+
+    <h3>5.3 Worker execution loop (happy path)</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor W as Worker
+  participant Tasks as Tasks
+  participant Audit as Audit Log
+
+  W->>Tasks: Open assigned task
+  W->>Tasks: Move Todo → In progress
+  W->>Tasks: Add comment ("Started assembly")
+  W->>Tasks: Move In progress → Done
+  W->>Tasks: Add comment ("Completed, tested OK")
+  Tasks->>Audit: Status + comment events recorded
+    </div>
+
+    <h3>5.4 Worker blocked → store restock → resume (core ops story)</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor S as Supervisor
+  actor W as Worker
+  actor SK as Storekeeper
+  participant Tasks as Tasks
+  participant Inv as Inventory
+  participant Alerts as Alerts
+
+  S->>Tasks: Assign production task to W
+  W->>Tasks: In progress + comment
+  W->>Tasks: Blocked + comment ("Missing NTC pack")
+  Note over Tasks,Alerts: Phase 1: shortage communicated via comment / inventory task
+  Note over Tasks,Alerts: Phase 2: auto shortage alert from task materials list
+  S->>Tasks: Optional: create inventory task for SK
+  SK->>Inv: Purchase arrived → Receipt (+qty)
+  Inv->>Alerts: Low-stock alert clears when above min
+  SK->>Inv: Issue parts (link task reference)
+  W->>Tasks: Blocked → In progress → Done
+    </div>
+
+    <h3>5.5 Storekeeper receive stock</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor SK as Storekeeper or Admin
+  participant Inv as Inventory
+  participant Alerts as Alerts
+  participant Audit as Audit Log
+
+  SK->>Inv: Open item / New item
+  SK->>Inv: Post Receipt (qty, reason, supplier ref)
+  Inv->>Inv: Increase balance
+  Inv->>Audit: Record movement
+  alt Balance was below min stock and now OK
+    Inv->>Alerts: Low-stock condition clears
+  end
+    </div>
+
+    <h3>5.6 Storekeeper issue stock to a job</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor SK as Storekeeper or Admin
+  participant Inv as Inventory
+  participant Tasks as Tasks
+  participant Audit as Audit Log
+
+  SK->>Inv: Post Issue (qty, reason)
+  opt Link to task
+    SK->>Inv: Select related task id/reference
+  end
+  alt Enough stock OR negative allowed
+    Inv->>Inv: Decrease balance
+    Inv->>Audit: Record issue
+  else Would go negative and policy blocks
+    Inv-->>SK: Reject movement with error
+  end
+  Note over Inv,Tasks: Phase 2: issue against reserved materials on production order
+    </div>
+
+    <h3>5.7 Return unused parts</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor SK as Storekeeper or Admin
+  participant Inv as Inventory
+  participant Audit as Audit Log
+
+  SK->>Inv: Post Return (qty, reason, optional task ref)
+  Inv->>Inv: Increase balance
+  Inv->>Audit: Record return
+    </div>
+
+    <h3>5.8 Stock adjustment / cycle count</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor SK as Storekeeper or Admin
+  participant Inv as Inventory
+  participant Audit as Audit Log
+
+  SK->>Inv: Physical count differs from system
+  SK->>Inv: Post Adjustment (+/- qty + reason)
+  Inv->>Inv: Set new balance effect
+  Inv->>Audit: Record adjustment (compliance-critical)
+    </div>
+
+    <h3>5.9 Low-stock alert lifecycle</h3>
+    <div class="mermaid">
+sequenceDiagram
+  participant Inv as Inventory
+  participant Alerts as Alerts
+  actor SK as Storekeeper
+  actor Any as Any resolving role
+
+  Inv->>Inv: Balance falls below min stock
+  Inv->>Alerts: Open / refresh low-stock alert
+  Alerts-->>SK: Badge + Dashboard banner (if high)
+  SK->>Inv: Receipt enough quantity
+  Inv->>Alerts: Condition no longer true
+  Any->>Alerts: Mark alert Resolved
+    </div>
+
+    <h3>5.10 Admin creates user and links a worker</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor A as Admin
+  actor Sup as Supervisor
+  participant Users as Users and Roles
+  participant Workers as Workers
+  participant Tasks as Tasks
+
+  A->>Users: Create login (email, role=Worker, password)
+  Sup->>Workers: Add worker profile (dept, team, skills)
+  Sup->>Workers: Link worker to login user
+  Sup->>Tasks: Assign task to that worker
+  Note over Tasks: Worker login now sees task under My tasks
+    </div>
+
+    <h3>5.11 Supervisor manages shop-floor people</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor Sup as Supervisor or Admin
+  participant Workers as Workers
+
+  Sup->>Workers: Add / edit worker
+  Sup->>Workers: Set department, team, skills, phone
+  Sup->>Workers: Activate or deactivate
+  Note over Workers: Deactivated workers should not receive new assignments in practice
+    </div>
+
+    <h3>5.12 Inventory item master maintenance</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor SK as Storekeeper or Admin
+  participant Inv as Inventory
+  participant Audit as Audit Log
+
+  SK->>Inv: Create item (SKU, name, unit, category, cost, min stock, supplier, location)
+  SK->>Inv: Edit item master fields later
+  Inv->>Audit: Record create/update
+    </div>
+
+    <h3>5.13 Search, filter, and investigate an item</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor U as Any role
+  participant Inv as Inventory
+
+  U->>Inv: Search SKU / name / supplier / location
+  U->>Inv: Filter category or low-stock only
+  U->>Inv: Open item detail
+  Inv-->>U: Current balance + movement timeline
+    </div>
+
+    <h3>5.14 Task board collaboration (multi-role)</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor Sup as Supervisor
+  actor W as Worker
+  actor SK as Storekeeper
+  participant Tasks as Tasks
+
+  Sup->>Tasks: Filter by type / My tasks / Board view
+  W->>Tasks: Update own task status
+  SK->>Tasks: Comment on inventory-related task
+  Sup->>Tasks: Re-check blocked column in standup
+    </div>
+
+    <h3>5.15 Overdue / priority escalation (operational)</h3>
+    <div class="mermaid">
+sequenceDiagram
+  participant Tasks as Tasks
+  participant Dash as Dashboard
+  actor Sup as Supervisor
+
+  Tasks->>Dash: Count overdue (due date in past, not Done)
+  Dash-->>Sup: Overdue KPI card
+  Sup->>Tasks: Open task, comment, reprioritize or reassign
+    </div>
+
+    <h3>5.16 Audit investigation</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor A as Admin or Viewer
+  participant Audit as Audit Log
+
+  A->>Audit: Open Audit Log
+  A->>Audit: Filter by module (Inventory / Tasks / Auth / Users)
+  Audit-->>A: Who did what, when, details
+    </div>
+
+    <h3>5.17 Settings &amp; stock policy</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor A as Admin
+  participant Settings as Settings
+  participant Inv as Inventory
+
+  A->>Settings: Set company, currency EGP, timezone Cairo
+  A->>Settings: Negative stock = Block (recommended)
+  Settings-->>Inv: Issue validation uses policy
+  A->>Settings: Optional allow negative for exceptional ops
+    </div>
+
+    <h3>5.18 Viewer read-only path</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor V as Viewer
+  participant App as Corevia
+
+  V->>App: Sign in
+  App-->>V: Dashboard, inventory balances, tasks, alerts, audit (view)
+  Note over V,App: No create task, no stock posting, no user edits
+    </div>
+
+    <h3>5.19 End-to-end battery job (Phase 1 as practiced today)</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor A as Admin
+  actor Sup as Supervisor
+  actor SK as Storekeeper
+  actor W as Worker
+
+  A->>A: Ensure users + roles exist
+  SK->>SK: Confirm cells/BMS/connectors in inventory
+  Sup->>W: Assign "Assemble BAT-xx" task
+  W->>W: In progress
+  alt Parts missing
+    W->>W: Blocked + comment
+    SK->>SK: Receipt missing parts
+    SK->>SK: Issue to task reference
+    W->>W: Resume In progress
+  end
+  W->>W: Done + comment
+  Sup->>Sup: Verify on board / dashboard
+  A->>A: Spot-check Audit Log
+    </div>
+
+    <h2 id="phase2">6. How Phase 2 adds onto these workflows</h2>
+    <p>
+      Phase 2 does not replace Phase 1 — it <strong>plugs into the same task + inventory spine</strong>.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Phase 2 module</th><th>Adds to Phase 1 workflow</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>BOM &amp; Recipes</strong></td>
+          <td>A product definition: “BAT-51-40-S needs 3× cell, 2× busbar, 1× BMS…”. Tasks/orders pull this list automatically.</td>
+        </tr>
+        <tr>
+          <td><strong>Production Orders</strong></td>
+          <td>Formal build jobs generated from BOM + quantity. Worker tasks become children of an order.</td>
+        </tr>
+        <tr>
+          <td><strong>Material Reservations</strong></td>
+          <td>Stock is reserved for an order so another job cannot consume it. Shortage becomes visible before work starts.</td>
+        </tr>
+        <tr>
+          <td><strong>QC &amp; Rework</strong></td>
+          <td>After Done, packs can fail QC → rework task loop with traceable reason codes.</td>
+        </tr>
+        <tr>
+          <td><strong>Purchasing</strong></td>
+          <td>Shortage on a BOM/reservation can create a PO suggestion; Receipt closes the loop into inventory.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>Phase 1 → Phase 2 evolution of the “blocked for parts” story</h3>
+    <div class="mermaid">
+sequenceDiagram
+  actor Sup as Supervisor
+  actor W as Worker
+  actor SK as Storekeeper
+  participant PO as Production Order (P2)
+  participant BOM as BOM (P2)
+  participant Res as Reservations (P2)
+  participant Buy as Purchasing (P2)
+  participant Inv as Inventory (P1)
+  participant Tasks as Tasks (P1)
+
+  Sup->>PO: Create order qty 10 of BAT-51-40-S
+  PO->>BOM: Explode materials
+  PO->>Res: Reserve required parts
+  alt Shortage detected
+    Res->>Buy: Suggest purchase
+    SK->>Buy: Place / confirm PO
+    SK->>Inv: Receipt against PO
+    Inv->>Res: Cover reservation
+  end
+  PO->>Tasks: Release shop-floor tasks to workers
+  W->>Tasks: In progress → Done
+  Note over PO: QC module can reopen rework tasks if fail
+    </div>
+
+    <h2 id="phase3">7. Phase 3 glimpse (Full ERP)</h2>
+    <ul>
+      <li><strong>Sales &amp; Quotations</strong> — customer quotes become demand that feeds production.</li>
+      <li><strong>Finance &amp; Receivables</strong> — invoices and money collected against deliveries.</li>
+      <li><strong>Attendance &amp; Payroll</strong> — time and pay linked to the same workers.</li>
+      <li><strong>Serial / QR Traceability</strong> — each pack identity from materials → QC → customer.</li>
+      <li><strong>Advanced Reporting</strong> — cross-module KPIs beyond the Phase 1 dashboard.</li>
+    </ul>
+
+    <h2 id="demo">8. Demo accounts</h2>
+    <table>
+      <thead>
+        <tr><th>Role</th><th>Email</th><th>Password</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Admin</td><td>admin@wattworks.com</td><td>admin123</td></tr>
+        <tr><td>Supervisor</td><td>sara@wattworks.com</td><td>super123</td></tr>
+        <tr><td>Storekeeper</td><td>ahmed@wattworks.com</td><td>store123</td></tr>
+        <tr><td>Worker</td><td>omar@wattworks.com</td><td>worker123</td></tr>
+        <tr><td>Viewer</td><td>layla@wattworks.com</td><td>view123</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="accept">9. Suggested Phase 1 acceptance criteria</h2>
+    <ul>
+      <li>Each role can sign in and only perform allowed actions.</li>
+      <li>An item can be created and stock can be received, issued, returned, and adjusted with a visible timeline.</li>
+      <li>Issuing below zero is blocked when policy says so.</li>
+      <li>A supervisor can assign a task; the worker sees it under My tasks and can move statuses with comments.</li>
+      <li>Low stock produces an alert; resolving/restocking is visible in Alerts.</li>
+      <li>Critical actions appear in the Audit Log.</li>
+      <li>Phase 2/3 modules are visible in the sidebar as upcoming (not clickable).</li>
+    </ul>
+
+    <h2 id="open">10. Open decisions for the client meeting</h2>
+    <ol>
+      <li>Should Phase 1 add <strong>materials required on a task</strong> (early BOM lines) before full Phase 2?</li>
+      <li>Preferred go-live data: migrate legacy SKUs now, or start clean with WattWorks current list?</li>
+      <li>Who is the production owner of min-stock levels and task priorities day-to-day?</li>
+      <li>Arabic UI: required at end of Phase 1, or acceptable as Phase 2/3 polish?</li>
+      <li>Hosting: keep local/demo now, then Railway/VPS with real backend for Phase 2?</li>
+      <li>Approval: confirm Phase 1 scope closed and authorize Phase 2 kickoff (BOM + production orders first).</li>
+    </ol>
+
+    <div class="card" style="margin-top:36px">
+      <strong>Prepared for WattWorks client preview</strong>
+      <p class="muted" style="margin:8px 0 0">
+        Companion files in <code>docs/</code>:
+        Presentation (<code>corevia-Phase1-Presentation.html</code>) and
+        Meeting guide (<code>corevia-Meeting-Guide.html</code>).
+      </p>
+    </div>
+  </div>
+</body>
+</html>

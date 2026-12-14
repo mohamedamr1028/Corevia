@@ -4,7 +4,6 @@ import {
   Package,
   ListTodo,
   Users,
-  UserCog,
   Bell,
   ScrollText,
   Settings,
@@ -14,90 +13,107 @@ import {
   ClipboardCheck,
   QrCode,
   BarChart3,
-  Zap,
+  CalendarDays,
+  MapPin,
 } from 'lucide-react'
+import { Shield } from 'lucide-react'
 import { useApp } from '../store/AppContext'
+import { translate } from '../i18n'
+import { canOpen } from '../lib/permissions'
+import { Mark } from './Mark'
 
-const phase1 = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/inventory', label: 'Inventory', icon: Package },
-  { to: '/tasks', label: 'Tasks', icon: ListTodo },
-  { to: '/workers', label: 'Workers', icon: Users },
-  { to: '/users', label: 'Users & Roles', icon: UserCog },
-  { to: '/alerts', label: 'Alerts', icon: Bell },
-  { to: '/audit', label: 'Audit Log', icon: ScrollText },
-  { to: '/settings', label: 'Settings', icon: Settings },
+const groups = [
+  {
+    label: 'navOps',
+    items: [
+      { to: '/', label: 'dashboard', icon: LayoutDashboard, end: true },
+      { to: '/inventory', label: 'inventory', icon: Package },
+      { to: '/tasks', label: 'tasks', icon: ListTodo },
+      { to: '/alerts', label: 'alerts', icon: Bell },
+    ],
+  },
+  {
+    label: 'navProduction',
+    items: [
+      { to: '/recipes', label: 'recipes', icon: Factory },
+      { to: '/production', label: 'productionOrders', icon: ClipboardCheck },
+      { to: '/reservations', label: 'reservations', icon: Package },
+      { to: '/quality', label: 'quality', icon: ClipboardCheck },
+      { to: '/purchasing', label: 'purchasing', icon: ShoppingCart },
+    ],
+  },
+  {
+    label: 'navSales',
+    items: [
+      { to: '/sales', label: 'sales', icon: BadgeDollarSign },
+      { to: '/finance', label: 'finance', icon: BadgeDollarSign },
+      { to: '/payroll', label: 'payroll', icon: Users },
+      { to: '/trace', label: 'trace', icon: QrCode },
+      { to: '/reports', label: 'reports', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'navVisits',
+    items: [
+      { to: '/leads', label: 'leads', icon: MapPin },
+      { to: '/calendar', label: 'calendar', icon: CalendarDays },
+    ],
+  },
+  {
+    label: 'navAdmin',
+    items: [
+      { to: '/workers', label: 'workers', icon: Users },
+      { to: '/permissions', label: 'permissions', icon: Shield },
+      { to: '/audit', label: 'audit', icon: ScrollText },
+      { to: '/settings', label: 'settings', icon: Settings },
+    ],
+  },
 ]
 
-const phase2 = [
-  { label: 'BOM & Recipes', icon: Factory },
-  { label: 'Production Orders', icon: ClipboardCheck },
-  { label: 'Material Reservations', icon: Package },
-  { label: 'QC & Rework', icon: ClipboardCheck },
-  { label: 'Purchasing', icon: ShoppingCart },
-]
-
-const phase3 = [
-  { label: 'Sales & Quotations', icon: BadgeDollarSign },
-  { label: 'Finance & Receivables', icon: BadgeDollarSign },
-  { label: 'Attendance & Payroll', icon: Users },
-  { label: 'Serial / QR Traceability', icon: QrCode },
-  { label: 'Advanced Reporting', icon: BarChart3 },
-]
-
-export function Sidebar() {
-  const { state } = useApp()
+export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
+  const { state, currentUser, language } = useApp()
+  const lang = language
   const openAlerts = state.alerts.filter((a) => !a.resolved).length
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${open ? ' open' : ''}`}>
       <div className="brand">
-        <div className="brand-mark">
-          <Zap size={22} />
-        </div>
+        <Mark />
         <div className="brand-text">
-          <strong>WattOps Next</strong>
-          <span>Manufacturing ERP · Phase 1</span>
+          <strong>Corevia Energy</strong>
+          <span>Operations</span>
         </div>
       </div>
 
       <nav>
-        <div className="nav-section-label">Phase 1 · Live</div>
-        {phase1.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-          >
-            <item.icon size={18} />
-            <span>{item.label}</span>
-            {item.to === '/alerts' && openAlerts > 0 && (
-              <span className="soon" style={{ color: '#c4f04d' }}>
-                {openAlerts}
-              </span>
-            )}
-          </NavLink>
-        ))}
-
-        <div className="nav-section-label">Phase 2 · Manufacturing</div>
-        {phase2.map((item) => (
-          <div key={item.label} className="nav-link disabled" title="Coming in Phase 2">
-            <item.icon size={18} />
-            <span>{item.label}</span>
-            <span className="soon">Soon</span>
+        {groups.map((group) => {
+          const items = group.items.filter((item) => canOpen(state.settings, currentUser?.role, item.to))
+          if (!items.length) return null
+          return (
+          <div key={group.label}>
+            <div className="nav-section-label">{translate(lang, group.label)}</div>
+            {items.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={'end' in item ? item.end : false}
+                className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                onClick={onNavigate}
+              >
+                <item.icon size={18} />
+                <span>{translate(lang, item.label)}</span>
+                {item.to === '/alerts' && openAlerts > 0 && (
+                  <span className="soon" style={{ color: '#9ec5ff' }}>
+                    {openAlerts}
+                  </span>
+                )}
+              </NavLink>
+            ))}
           </div>
-        ))}
-
-        <div className="nav-section-label">Phase 3 · Full ERP</div>
-        {phase3.map((item) => (
-          <div key={item.label} className="nav-link disabled" title="Coming in Phase 3">
-            <item.icon size={18} />
-            <span>{item.label}</span>
-            <span className="soon">Soon</span>
-          </div>
-        ))}
+          )
+        })}
       </nav>
     </aside>
   )
 }
+

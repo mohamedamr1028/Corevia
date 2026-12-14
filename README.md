@@ -1,4 +1,4 @@
-# WattOps Next
+# Corevia
 
 Manufacturing ERP — Phase 1 for WattWorks lithium battery assembly.
 
@@ -18,7 +18,15 @@ npm install
 npm run dev
 ```
 
-Demo login: `admin@wattworks.com` / `admin123`
+Admin login: `admin@corevia.energy` / `admin123`
+
+## Client preview pack
+
+Open these in Chrome (presentation: press `F` for fullscreen; document: Ctrl+P → Save as PDF):
+
+- `docs/Corevia-Phase1-Presentation.html` — slides for the meeting
+- `docs/Corevia-Phase1-Client-Document.html` — what’s done, Phase 2 bridge, full sequence diagrams
+- `docs/Corevia-Meeting-Guide.html` — demo script, talking points, Q&A
 
 ## Stack
 

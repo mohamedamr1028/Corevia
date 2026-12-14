@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { LogOut, RefreshCw } from 'lucide-react'
+import { LogOut, Menu } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { useApp } from '../store/AppContext'
-import { initials, roleLabel } from '../lib/utils'
+import { initials } from '../lib/utils'
+import { roleName } from '../lib/permissions'
 
 const titles: Record<string, { title: string; subtitle: string }> = {
   '/': {
@@ -19,11 +21,11 @@ const titles: Record<string, { title: string; subtitle: string }> = {
   },
   '/workers': {
     title: 'Workers',
-    subtitle: 'Teams, departments, and linked login accounts',
+    subtitle: 'One record for login, role, team, and monthly salary',
   },
-  '/users': {
-    title: 'Users & roles',
-    subtitle: 'Access control for Phase 1 permissions',
+  '/permissions': {
+    title: 'Permissions',
+    subtitle: 'Choose which screens each role can open',
   },
   '/alerts': {
     title: 'Alerts',
@@ -35,31 +37,90 @@ const titles: Record<string, { title: string; subtitle: string }> = {
   },
   '/settings': {
     title: 'Settings',
-    subtitle: 'Company defaults and Phase 1 preferences',
+    subtitle: 'Company defaults',
+  },
+  '/recipes': {
+    title: 'BOM & recipes',
+    subtitle: 'Parts list for one finished unit, reused by tasks and fixed tasks',
+  },
+  '/production': {
+    title: 'Production orders',
+    subtitle: 'Plan a quantity, see the full material need, then release a task',
+  },
+  '/reservations': {
+    title: 'Material reservations',
+    subtitle: 'What open recipe tasks are holding against current stock',
+  },
+  '/quality': {
+    title: 'QC & rework',
+    subtitle: 'Pass or send a task back',
+  },
+  '/purchasing': {
+    title: 'Purchasing',
+    subtitle: 'Buy the materials that open recipes are short of',
+  },
+  '/sales': {
+    title: 'Sales & quotations',
+    subtitle: 'Sell a recipe or a stock item, then plan the production that fulfills it',
+  },
+  '/finance': {
+    title: 'Finance & receivables',
+    subtitle: 'Invoices created when a quote is delivered, and the payments against them',
+  },
+  '/payroll': {
+    title: 'Attendance & payroll',
+    subtitle: 'Monthly salary, attendance, and approved task bonuses and penalties',
+  },
+  '/trace': {
+    title: 'Serial traceability',
+    subtitle: 'One code per finished unit, after the order is done and QC has passed',
+  },
+  '/reports': {
+    title: 'Reporting',
+    subtitle: 'Stock, tasks, production, purchasing, and unpaid invoices together',
+  },
+  '/leads': {
+    title: 'Service leads',
+    subtitle: 'Battery changes and service visits, with the address and appointment',
+  },
+  '/calendar': {
+    title: 'Calendar',
+    subtitle: 'When the team is on site',
   },
 }
 
 export function Layout() {
-  const { currentUser, logout, resetDemo } = useApp()
+  const { state, currentUser, language, setLanguage, logout } = useApp()
   const location = useLocation()
+  const [menu, setMenu] = useState(false)
   const meta = titles[location.pathname] ?? {
-    title: 'WattOps Next',
-    subtitle: 'Phase 1',
+    title: 'Corevia Energy',
+    subtitle: 'Operations',
   }
 
   return (
     <div className="app-shell">
-      <Sidebar />
+      {menu && <button type="button" className="nav-backdrop" aria-label="Close menu" onClick={() => setMenu(false)} />}
+      <Sidebar open={menu} onNavigate={() => setMenu(false)} />
       <div className="main">
         <header className="topbar">
-          <div>
+          <button type="button" className="btn btn-ghost btn-sm menu-btn" onClick={() => setMenu(true)} aria-label="Open menu">
+            <Menu size={18} />
+          </button>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <h1>{meta.title}</h1>
             <p>{meta.subtitle}</p>
           </div>
           <div className="topbar-actions">
-            <button className="btn btn-ghost btn-sm" onClick={resetDemo} title="Reset demo data">
-              <RefreshCw size={15} /> Reset demo
-            </button>
+            <select
+              className="select"
+              aria-label="Language"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as 'en' | 'ar')}
+            >
+              <option value="en">English</option>
+              <option value="ar">العربية</option>
+            </select>
             {currentUser && (
               <div className="user-chip">
                 <div className="avatar" style={{ background: currentUser.avatarColor }}>
@@ -68,7 +129,7 @@ export function Layout() {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>{currentUser.name}</div>
                   <div className="muted" style={{ fontSize: '0.72rem' }}>
-                    {roleLabel(currentUser.role)}
+                    {roleName(state.customRoles, currentUser.role)}
                   </div>
                 </div>
                 <button className="btn btn-ghost btn-sm" onClick={logout}>

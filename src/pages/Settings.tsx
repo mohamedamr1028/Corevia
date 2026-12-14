@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useApp } from '../store/AppContext'
 
 export function Settings() {
-  const { state, currentUser, updateSettings } = useApp()
+  const { state, capability, updateSettings } = useApp()
   const [form, setForm] = useState(state.settings)
-  const isAdmin = currentUser?.role === 'admin'
+  const isAdmin = capability === 'admin'
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -49,7 +49,7 @@ export function Settings() {
             />
           </div>
           <div>
-            <label className="label">Interface language</label>
+            <label className="label">Default language for a new browser</label>
             <select
               className="select"
               style={{ width: '100%' }}
@@ -60,6 +60,30 @@ export function Settings() {
               <option value="en">English</option>
               <option value="ar">Arabic (UI ready in later phase)</option>
             </select>
+          </div>
+          <div>
+            <label className="label">Bonus for finishing before the due time</label>
+            <input
+              className="field"
+              style={{ width: '100%' }}
+              type="number"
+              min={0}
+              disabled={!isAdmin}
+              value={form.bonusAmount}
+              onChange={(e) => setForm({ ...form, bonusAmount: Number(e.target.value) })}
+            />
+          </div>
+          <div>
+            <label className="label">Penalty when the due time has passed</label>
+            <input
+              className="field"
+              style={{ width: '100%' }}
+              type="number"
+              min={0}
+              disabled={!isAdmin}
+              value={form.penaltyAmount}
+              onChange={(e) => setForm({ ...form, penaltyAmount: Number(e.target.value) })}
+            />
           </div>
           <div className="full">
             <label className="label">Negative stock policy</label>
@@ -85,15 +109,6 @@ export function Settings() {
             <div className="full muted">Only administrators can change settings.</div>
           )}
         </form>
-      </section>
-
-      <section className="panel panel-pad">
-        <h2 style={{ marginTop: 0 }}>Roadmap reminder</h2>
-        <p className="muted">
-          Phase 1 delivers inventory operations, unified task management, workers, users/roles,
-          dashboard, alerts, and audit logging. Phase 2 and Phase 3 modules are visible in the
-          sidebar but intentionally disabled until their releases.
-        </p>
       </section>
     </div>
   )

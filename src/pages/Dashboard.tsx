@@ -10,21 +10,24 @@ import {
 } from 'recharts'
 import { formatDistanceToNow } from 'date-fns'
 import { useApp } from '../store/AppContext'
-import { formatEGP, inventoryValue, isLowStock, statusLabel } from '../lib/utils'
+import { formatEGP, inventoryValue, isLowStock, statusLabel, taskAssignees } from '../lib/utils'
 
 export function Dashboard() {
-  const { state, currentUser, balanceOf } = useApp()
+  const { state, currentUser, capability, balanceOf } = useApp()
   const openAlerts = state.alerts.filter((a) => !a.resolved)
   const highAlerts = openAlerts.filter((a) => a.severity === 'high')
   const lowItems = state.items.filter((i) => isLowStock(i, state.transactions))
   const myWorker = state.workers.find((w) => w.userId === currentUser?.id)
   const myTasks = state.tasks.filter((t) => {
-    if (currentUser?.role === 'worker') return t.assigneeId === myWorker?.id && t.status !== 'done'
+    if (capability === 'worker')
+      return !!myWorker && taskAssignees(t).includes(myWorker.id) && t.status !== 'done'
     return t.status !== 'done'
   })
-  const overdue = state.tasks.filter(
-    (t) => t.status !== 'done' && t.dueDate && new Date(t.dueDate) < new Date(),
-  )
+  const overdue = state.tasks.filter((t) => {
+    if (t.status === 'done' || !t.dueDate || new Date(t.dueDate) >= new Date()) return false
+    if (capability === 'worker') return !!myWorker && taskAssignees(t).includes(myWorker.id)
+    return true
+  })
   const value = inventoryValue(state.items, state.transactions)
 
   const movementChart = ['receipt', 'issue', 'return', 'adjustment'].map((type) => ({
@@ -69,7 +72,7 @@ export function Dashboard() {
       <div className="split">
         <section className="panel panel-pad">
           <div className="section-title">
-            <h2>{currentUser?.role === 'worker' ? 'My tasks' : 'Active tasks'}</h2>
+            <h2>{capability === 'worker' ? 'My tasks' : 'Active tasks'}</h2>
             <Link to="/tasks" className="btn btn-ghost btn-sm">
               Open board
             </Link>
@@ -168,7 +171,7 @@ export function Dashboard() {
                 <XAxis dataKey="type" />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#0b6b4f" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="count" fill="#1d4f91" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

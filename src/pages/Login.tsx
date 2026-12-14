@@ -1,18 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
-import { Zap } from 'lucide-react'
 import { useApp } from '../store/AppContext'
-
-const demos = [
-  { email: 'admin@wattworks.com', password: 'admin123', label: 'Admin' },
-  { email: 'sara@wattworks.com', password: 'super123', label: 'Supervisor' },
-  { email: 'ahmed@wattworks.com', password: 'store123', label: 'Storekeeper' },
-  { email: 'omar@wattworks.com', password: 'worker123', label: 'Worker' },
-]
+import { Mark } from '../components/Mark'
 
 export function Login() {
-  const { currentUser, login } = useApp()
-  const [email, setEmail] = useState('admin@wattworks.com')
+  const { currentUser, login, language, setLanguage } = useApp()
+  const [email, setEmail] = useState('admin@corevia.energy')
   const [password, setPassword] = useState('admin123')
   const [error, setError] = useState<string | null>(null)
 
@@ -28,28 +21,30 @@ export function Login() {
       <section className="login-hero">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="brand-mark">
-              <Zap size={22} />
-            </div>
-            <strong style={{ fontFamily: 'var(--display)', fontSize: '1.4rem' }}>WattOps Next</strong>
+            <Mark />
+            <strong style={{ fontFamily: 'var(--display)', fontSize: '1.4rem' }}>Corevia Energy</strong>
           </div>
-          <h1>Inventory you can trust. Work everyone can see.</h1>
+          <h1>Work, stock, and visits in one place.</h1>
           <p>
-            Phase 1 of the WattWorks manufacturing ERP — stock movements with full audit trail,
-            unified task assignment for production and general work, and a clear roadmap for what
-            comes next.
+            Sign in to see your tasks, stock movements, and appointments.
           </p>
         </div>
         <div className="muted" style={{ color: 'rgba(243,250,246,0.65)' }}>
-          WattWorks · Confidential client build · Phase 1 MVP
+          Corevia Energy
         </div>
       </section>
 
       <section className="login-panel">
         <form className="login-card" onSubmit={onSubmit}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+            <select className="select" aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'ar')}>
+              <option value="en">English</option>
+              <option value="ar">العربية</option>
+            </select>
+          </div>
           <h2>Sign in</h2>
           <p className="muted" style={{ marginTop: 0 }}>
-            Use a demo account or your own credentials.
+            Sign in with the account you were given.
           </p>
 
           <label className="label" htmlFor="email">
@@ -86,26 +81,6 @@ export function Login() {
           <button className="btn btn-primary" style={{ width: '100%' }} type="submit">
             Enter workspace
           </button>
-
-          <div className="demo-accounts">
-            {demos.map((d) => (
-              <button
-                key={d.email}
-                type="button"
-                className="demo-pill"
-                onClick={() => {
-                  setEmail(d.email)
-                  setPassword(d.password)
-                  setError(null)
-                }}
-              >
-                <strong>{d.label}</strong>
-                <span>
-                  {d.email} · {d.password}
-                </span>
-              </button>
-            ))}
-          </div>
         </form>
       </section>
     </div>
