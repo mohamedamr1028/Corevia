@@ -18,6 +18,7 @@ import type {
   Role,
   StockTxnType,
   Task,
+  TaskReward,
   TaskActivity,
   TaskFollowUp,
   TaskStatus,
@@ -690,7 +691,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     decideReward(taskId, status, workerId) {
       if (!currentUser || cap !== 'admin') return
       setState((s) => {
-        const tasks = s.tasks.map((task) => {
+        const tasks: Task[] = s.tasks.map((task): Task => {
           if (task.id !== taskId || !task.reward) return task
           const decisions = rewardDecisions(task)
           const decidedAt = new Date().toISOString()
@@ -703,13 +704,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
             )
             const waiting = next.some((item) => item.status === 'pending')
             const anyApproved = next.some((item) => item.status === 'approved')
+            const rewardStatus: TaskReward['status'] = waiting ? 'pending' : anyApproved ? 'approved' : 'rejected'
             const workerName = s.workers.find((worker) => worker.id === workerId)?.name ?? workerId
             return {
               ...task,
               reward: {
                 ...task.reward,
                 decisions: next,
-                status: waiting ? 'pending' : anyApproved ? 'approved' : 'rejected',
+                status: rewardStatus,
                 decidedBy: waiting ? task.reward.decidedBy : currentUser.id,
                 decidedAt: waiting ? task.reward.decidedAt : decidedAt,
               },

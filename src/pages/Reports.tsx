@@ -1,5 +1,5 @@
 import { useApp } from '../store/AppContext'
-import { inventoryValue, rewardWaiting } from '../lib/utils'
+import { inventoryValue } from '../lib/utils'
 
 export function Reports() {
   const { state, balanceOf } = useApp()
