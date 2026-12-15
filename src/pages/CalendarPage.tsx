@@ -48,7 +48,7 @@ export function CalendarPage() {
             {canCreate && <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => setOpen(true)}><Plus size={16} /> New lead</button>}
           </div>
           <section className="panel" style={{ padding: 8 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+            <div className="calendar-board" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => (
                 <div key={label} className="muted" style={{ fontSize: '0.75rem', padding: 6 }}>{label}</div>
               ))}

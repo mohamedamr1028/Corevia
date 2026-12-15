@@ -1,6 +1,44 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useApp } from '../store/AppContext'
-import { formatEGP, workerRewardInPeriod } from '../lib/utils'
+import { formatEGP, workerPayrollAdjustments } from '../lib/utils'
+import type { PayrollAdjustment } from '../types'
+
+function AdjustmentDetail({ items, currency }: { items: PayrollAdjustment[]; currency: string }) {
+  if (!items.length) {
+    return <p className="muted" style={{ margin: '8px 0 0' }}>No accepted or rejected bonuses or penalties in this month.</p>
+  }
+  return (
+    <div className="table-wrap" style={{ marginTop: 8 }}>
+      <table className="data">
+        <thead>
+          <tr>
+            <th>Task</th>
+            <th>Type</th>
+            <th>Decision</th>
+            <th>Amount</th>
+            <th>In this payroll</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => {
+            const accepted = item.status === 'approved'
+            return (
+              <tr key={item.taskId}>
+                <td style={{ fontWeight: 700 }}>{item.title}</td>
+                <td>{item.kind === 'bonus' ? 'Bonus' : 'Penalty'}</td>
+                <td>
+                  <span className={`badge ${accepted ? 'ok' : 'danger'}`}>{accepted ? 'Accepted' : 'Rejected'}</span>
+                </td>
+                <td>{formatEGP(item.amount, currency)}</td>
+                <td>{accepted ? 'Counted' : 'Not counted'}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 export function Payroll() {
   const { state, currentUser, capability, markAttendance, giveAdvance, runPayroll, removePayrollRun } = useApp()
@@ -15,13 +53,14 @@ export function Payroll() {
     const days = state.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
     const monthly = worker.monthlySalary ?? 0
     const wage = monthly
-    const mine = state.tasks.filter((task) => workerRewardInPeriod(task, worker.id, period))
-    const bonus = mine.filter((task) => task.reward?.kind === 'bonus').reduce((sum, task) => sum + (task.reward?.amount ?? 0), 0)
-    const penalty = mine.filter((task) => task.reward?.kind === 'penalty').reduce((sum, task) => sum + (task.reward?.amount ?? 0), 0)
+    const adjustments = workerPayrollAdjustments(state.tasks, worker.id, period)
+    const counted = adjustments.filter((item) => item.status === 'approved')
+    const bonus = counted.filter((item) => item.kind === 'bonus').reduce((sum, item) => sum + item.amount, 0)
+    const penalty = counted.filter((item) => item.kind === 'penalty').reduce((sum, item) => sum + item.amount, 0)
     const advance = state.advances
       .filter((item) => item.workerId === worker.id && item.date.startsWith(period))
       .reduce((sum, item) => sum + item.amount, 0)
-    return { worker, days, monthly, wage, bonus, penalty, advance, net: wage + bonus - penalty - advance }
+    return { worker, days, monthly, wage, bonus, penalty, advance, adjustments, net: wage + bonus - penalty - advance }
   })
 
   return (
@@ -87,7 +126,7 @@ export function Payroll() {
             <button className="btn btn-primary" onClick={() => runPayroll(period)}>Run payroll</button>
           )}
         </div>
-        <p className="muted">Monthly salary for {period}, plus bonuses approved in {period}, minus penalties approved in {period} and advances given in {period}.</p>
+        <p className="muted">Monthly salary for {period}, plus accepted bonuses, minus accepted penalties and advances. Rejected tasks stay listed so you can see they were not counted.</p>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -103,15 +142,23 @@ export function Payroll() {
             </thead>
             <tbody>
               {salaries.map((line) => (
-                <tr key={line.worker.id}>
-                  <td style={{ fontWeight: 700 }}>{line.worker.name}</td>
-                  <td>{formatEGP(line.monthly, currency)}</td>
-                  <td>{line.days}</td>
-                  <td>{formatEGP(line.bonus, currency)}</td>
-                  <td>{formatEGP(line.penalty, currency)}</td>
-                  <td>{formatEGP(line.advance, currency)}</td>
-                  <td style={{ fontWeight: 700 }}>{formatEGP(line.net, currency)}</td>
-                </tr>
+                <Fragment key={line.worker.id}>
+                  <tr>
+                    <td style={{ fontWeight: 700 }}>{line.worker.name}</td>
+                    <td>{formatEGP(line.monthly, currency)}</td>
+                    <td>{line.days}</td>
+                    <td>{formatEGP(line.bonus, currency)}</td>
+                    <td>{formatEGP(line.penalty, currency)}</td>
+                    <td>{formatEGP(line.advance, currency)}</td>
+                    <td style={{ fontWeight: 700 }}>{formatEGP(line.net, currency)}</td>
+                  </tr>
+                  <tr>
+                    <td colSpan={7}>
+                      <strong>{line.worker.name} — where the bonus and penalty came from</strong>
+                      <AdjustmentDetail items={line.adjustments} currency={currency} />
+                    </td>
+                  </tr>
+                </Fragment>
               ))}
               {!salaries.length && (
                 <tr>
@@ -188,17 +235,29 @@ export function Payroll() {
               </tr>
             </thead>
             <tbody>
-              {run.lines.map((line) => (
-                <tr key={line.workerId}>
-                  <td>{state.workers.find((worker) => worker.id === line.workerId)?.name}</td>
-                  <td>{line.days}</td>
-                  <td>{line.wage}</td>
-                  <td>{line.bonus}</td>
-                  <td>{line.penalty}</td>
-                  <td>{line.advance ?? 0}</td>
-                  <td>{line.net}</td>
-                </tr>
-              ))}
+              {run.lines.map((line) => {
+                const name = state.workers.find((worker) => worker.id === line.workerId)?.name
+                const adjustments = line.adjustments ?? workerPayrollAdjustments(state.tasks, line.workerId, run.period)
+                return (
+                  <Fragment key={line.workerId}>
+                    <tr>
+                      <td>{name}</td>
+                      <td>{line.days}</td>
+                      <td>{line.wage}</td>
+                      <td>{line.bonus}</td>
+                      <td>{line.penalty}</td>
+                      <td>{line.advance ?? 0}</td>
+                      <td>{line.net}</td>
+                    </tr>
+                    <tr>
+                      <td colSpan={7}>
+                        <strong>{name} — where the bonus and penalty came from</strong>
+                        <AdjustmentDetail items={adjustments} currency={currency} />
+                      </td>
+                    </tr>
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </section>

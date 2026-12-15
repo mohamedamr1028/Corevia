@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Bar,
@@ -8,12 +9,17 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { formatDistanceToNow } from 'date-fns'
+import { format, formatDistanceToNow } from 'date-fns'
 import { useApp } from '../store/AppContext'
-import { formatEGP, inventoryValue, isLowStock, statusLabel, taskAssignees } from '../lib/utils'
+import { formatEGP, inProgressOpenedAt, inventoryValue, isLowStock, openDuration, statusLabel, taskAssignees } from '../lib/utils'
 
 export function Dashboard() {
   const { state, currentUser, capability, balanceOf } = useApp()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
   const openAlerts = state.alerts.filter((a) => !a.resolved)
   const highAlerts = openAlerts.filter((a) => a.severity === 'high')
   const lowItems = state.items.filter((i) => isLowStock(i, state.transactions))
@@ -85,10 +91,13 @@ export function Dashboard() {
                   <th>Type</th>
                   <th>Status</th>
                   <th>Due</th>
+                  <th>In progress</th>
                 </tr>
               </thead>
               <tbody>
-                {myTasks.slice(0, 6).map((t) => (
+                {myTasks.slice(0, 6).map((t) => {
+                  const openedAt = inProgressOpenedAt(t)
+                  return (
                   <tr key={t.id}>
                     <td style={{ fontWeight: 600 }}>{t.title}</td>
                     <td>
@@ -109,14 +118,25 @@ export function Dashboard() {
                     </td>
                     <td>
                       {t.dueDate
-                        ? formatDistanceToNow(new Date(t.dueDate), { addSuffix: true })
+                        ? format(new Date(t.dueDate), 'dd MMM HH:mm')
                         : '—'}
                     </td>
+                    <td>
+                      {openedAt ? (
+                        <div>
+                          <div>{format(new Date(openedAt), 'dd MMM HH:mm')}</div>
+                          <div style={{ fontWeight: 700 }}>{openDuration(openedAt, now)}</div>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                   </tr>
-                ))}
+                  )
+                })}
                 {!myTasks.length && (
                   <tr>
-                    <td colSpan={4} className="empty">
+                    <td colSpan={5} className="empty">
                       No open tasks
                     </td>
                   </tr>

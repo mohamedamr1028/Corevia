@@ -1,4 +1,4 @@
-import type { InventoryItem, RewardDecision, StockTransaction, Task, TaskReward } from '../types'
+import type { InventoryItem, PayrollAdjustment, RewardDecision, StockTransaction, Task, TaskReward } from '../types'
 
 export function taskAssignees(task: Pick<Task, 'assigneeIds' | 'assigneeId'>) {
   if (task.assigneeIds?.length) return task.assigneeIds
@@ -28,14 +28,45 @@ export function workerRewardApproved(task: Pick<Task, 'assigneeIds' | 'assigneeI
 }
 
 export function workerRewardInPeriod(
-  task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'reward'>,
+  task: Pick<Task, 'id' | 'title' | 'assigneeIds' | 'assigneeId' | 'reward'>,
   workerId: string,
   period: string,
 ) {
-  if (!task.reward || !workerRewardApproved(task, workerId)) return false
+  const line = payrollAdjustment(task, workerId, period)
+  return !!line && line.status === 'approved'
+}
+
+export function payrollAdjustment(
+  task: Pick<Task, 'id' | 'title' | 'assigneeIds' | 'assigneeId' | 'reward'>,
+  workerId: string,
+  period: string,
+): PayrollAdjustment | null {
+  if (!task.reward) return null
   const decision = rewardDecisions(task).find((item) => item.workerId === workerId)
-  const when = decision?.decidedAt || task.reward.decidedAt || task.reward.raisedAt
-  return when.startsWith(period)
+  if (!decision || decision.status === 'pending') return null
+  const when = decision.decidedAt || task.reward.decidedAt || task.reward.raisedAt
+  if (!when?.startsWith(period)) return null
+  return {
+    taskId: task.id,
+    title: task.title,
+    kind: task.reward.kind,
+    status: decision.status,
+    amount: task.reward.amount,
+    decidedAt: when,
+  }
+}
+
+export function workerPayrollAdjustments(
+  tasks: Pick<Task, 'id' | 'title' | 'assigneeIds' | 'assigneeId' | 'reward'>[],
+  workerId: string,
+  period: string,
+) {
+  return tasks
+    .flatMap((task) => {
+      const line = payrollAdjustment(task, workerId, period)
+      return line ? [line] : []
+    })
+    .sort((a, b) => (a.decidedAt ?? '').localeCompare(b.decidedAt ?? ''))
 }
 
 export function rewardLabel(task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'reward'>) {
@@ -140,6 +171,74 @@ export function roleLabel(role: string) {
     viewer: 'Manager / Viewer',
   }
   return map[role] ?? role
+}
+
+/**
+ * Friday 00:00 after the Thursday that ends this work week.
+ * The week runs Sunday through Thursday. A task finished Friday or Saturday
+ * stays until the following Thursday ends.
+ */
+export function workWeekArchiveAt(date: Date) {
+  const end = new Date(date)
+  end.setHours(0, 0, 0, 0)
+  const day = end.getDay()
+  const daysUntilThursday = day <= 4 ? 4 - day : 11 - day
+  end.setDate(end.getDate() + daysUntilThursday + 1)
+  return end
+}
+
+export function taskFinishedAt(task: Pick<Task, 'completedAt' | 'updatedAt' | 'history'>) {
+  if (task.completedAt) return task.completedAt
+  const marked = [...(task.history ?? [])].reverse().find((entry) => entry.text.startsWith('Status → done'))
+  return marked?.at || task.updatedAt
+}
+
+export function isWeeklyArchived(
+  task: Pick<Task, 'status' | 'archivedAt' | 'completedAt' | 'updatedAt' | 'history'>,
+  now = new Date(),
+) {
+  if (task.status !== 'done') return false
+  if (task.archivedAt) return true
+  const finished = taskFinishedAt(task)
+  if (!finished) return false
+  return now.getTime() >= workWeekArchiveAt(new Date(finished)).getTime()
+}
+
+export function archiveWeeklyDone(tasks: Task[], now = new Date()) {
+  const at = now.toISOString()
+  let changed = false
+  const next = tasks.map((task) => {
+    if (!isWeeklyArchived(task, now) || task.archivedAt) return task
+    changed = true
+    return {
+      ...task,
+      completedAt: task.completedAt || taskFinishedAt(task),
+      archivedAt: at,
+      history: [
+        ...task.history,
+        { at, text: 'Archived after Thursday, the end of the work week', userId: task.creatorId },
+      ],
+    }
+  })
+  return changed ? next : tasks
+}
+
+export function inProgressOpenedAt(task: Pick<Task, 'status' | 'history'>) {
+  if (task.status !== 'in_progress') return null
+  const marked = [...(task.history ?? [])].reverse().find((entry) => entry.text.startsWith('Status → in_progress'))
+  return marked?.at ?? null
+}
+
+export function openDuration(from: string, now = Date.now()) {
+  const start = new Date(from).getTime()
+  if (Number.isNaN(start)) return ''
+  const total = Math.max(0, Math.floor((now - start) / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  if (hours) return `${hours}h ${minutes}m`
+  if (minutes) return `${minutes}m ${seconds}s`
+  return `${seconds}s`
 }
 
 export function statusLabel(status: string) {

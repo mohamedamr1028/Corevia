@@ -3,11 +3,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { SEED } from '../data/seed'
-import { getBalance, openReward, recipeShortages, rewardDecisions, taskAssignees, uid, workerRewardInPeriod } from '../lib/utils'
+import { mergeLiveState } from '../lib/sync'
+import { archiveWeeklyDone, getBalance, openReward, recipeShortages, rewardDecisions, taskAssignees, uid, workerPayrollAdjustments } from '../lib/utils'
 import { actsAs, canEditVisits } from '../lib/permissions'
 import type {
   Alert,
@@ -59,6 +61,8 @@ type TaskInput = {
   followUps: TaskFollowUp[]
   templateId?: string
   recipeId?: string
+  attachments?: string[]
+  voiceMemos?: string[]
 } & MediaNote
 
 type AppContextValue = {
@@ -70,9 +74,17 @@ type AppContextValue = {
   upsertItem: (item: Omit<InventoryItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void
   recordStock: (input: StockInput) => string | null
   createTask: (input: TaskInput) => void
+  updateTask: (taskId: string, input: TaskInput) => void
   saveTaskTemplate: (input: Omit<TaskTemplate, 'id'> & { id?: string }) => void
-  updateTaskStatus: (taskId: string, status: TaskStatus) => string | null
+  updateTaskStatus: (
+    taskId: string,
+    status: TaskStatus,
+    note?: string,
+    media?: { attachments?: string[]; voiceMemos?: string[] },
+  ) => string | null
+  addTaskAttachment: (taskId: string, dataUrl: string) => void
   raiseOverduePenalties: () => void
+  archiveWeeklyDoneTasks: () => void
   decideReward: (taskId: string, status: 'approved' | 'rejected', workerId?: string) => void
   upsertRecipe: (recipe: Omit<Recipe, 'id'> & { id?: string }) => void
   releaseOrder: (orderId: string) => void
@@ -112,7 +124,7 @@ type AppContextValue = {
     department: string
     team: string
     phone?: string
-    skills: string[]
+    skills?: string[]
     monthlySalary: number
   }) => string | null
   resolveAlert: (alertId: string) => void
@@ -258,6 +270,11 @@ function refreshStockAlerts(state: AppState): AppState {
   return { ...state, alerts: [...lowAlerts, ...other] }
 }
 
+function persistableJson(next: AppState) {
+  const { currentUserId: _uid, ...persistable } = next
+  return { persistable, json: JSON.stringify(persistable) }
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => structuredClone(SEED))
   const [ready, setReady] = useState(false)
@@ -265,24 +282,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const saved = localStorage.getItem('corevia-language')
     return saved === 'ar' || saved === 'en' ? saved : 'en'
   })
+  const revisionRef = useRef(0)
+  const lastServerJson = useRef('')
+  const stateRef = useRef(state)
+  const writeGen = useRef(0)
+  const pendingRef = useRef(false)
+  const savingRef = useRef(false)
+  stateRef.current = state
 
   useEffect(() => {
     let ignore = false
     ;(async () => {
       try {
         const res = await fetch('/api/state')
-        const body = (await res.json()) as { state: AppState | null }
+        const body = (await res.json()) as { state: AppState | null; revision?: number }
         if (ignore) return
         if (!body.state) {
           const seed = structuredClone(SEED)
-          await fetch('/api/state', {
+          const saved = await fetch('/api/state', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...seed, currentUserId: null }),
+            body: JSON.stringify({ revision: body.revision ?? 0, state: { ...seed, currentUserId: null } }),
           })
+          const ack = (await saved.json()) as { revision?: number }
+          revisionRef.current = ack.revision ?? 1
+          lastServerJson.current = persistableJson(seed).json
           setState(seed)
         } else {
-          setState(hydrate(body.state))
+          const hydrated = hydrate(body.state)
+          revisionRef.current = body.revision ?? 0
+          lastServerJson.current = persistableJson(hydrated).json
+          setState(hydrated)
         }
       } catch {
         if (!ignore) setState(structuredClone(SEED))
@@ -297,16 +327,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return
-    const { currentUserId: _uid, ...persistable } = state
+    const { persistable, json } = persistableJson(state)
+    if (json === lastServerJson.current) {
+      pendingRef.current = false
+      return
+    }
+    const gen = ++writeGen.current
+    pendingRef.current = true
     const handle = setTimeout(() => {
-      fetch('/api/state', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(persistable),
-      }).catch(() => {})
+      void (async () => {
+        if (gen !== writeGen.current) return
+        savingRef.current = true
+        try {
+          const res = await fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ revision: revisionRef.current, state: persistable }),
+          })
+          if (gen !== writeGen.current) return
+          if (res.status === 409) {
+            const body = (await res.json()) as { state: AppState; revision: number }
+            revisionRef.current = body.revision
+            const merged = mergeLiveState(stateRef.current, hydrate(body.state))
+            setState(merged)
+            return
+          }
+          if (!res.ok) return
+          const body = (await res.json()) as { revision: number }
+          revisionRef.current = body.revision
+          lastServerJson.current = json
+          if (gen === writeGen.current) pendingRef.current = false
+        } catch {
+          /* keep the local copy and try again on the next change */
+        } finally {
+          if (gen === writeGen.current) savingRef.current = false
+        }
+      })()
     }, 250)
     return () => clearTimeout(handle)
   }, [state, ready])
+
+  useEffect(() => {
+    if (!ready) return
+    let cancel = false
+    async function pull() {
+      if (cancel || document.hidden || pendingRef.current || savingRef.current) return
+      try {
+        const res = await fetch(`/api/state?since=${revisionRef.current}`)
+        if (cancel || res.status === 204) return
+        const body = (await res.json()) as { state: AppState | null; revision: number }
+        if (!body.state || body.revision === revisionRef.current) return
+        if (pendingRef.current || savingRef.current) return
+        const hydrated = hydrate(body.state)
+        revisionRef.current = body.revision
+        lastServerJson.current = persistableJson(hydrated).json
+        setState((current) => ({ ...hydrated, currentUserId: current.currentUserId }))
+      } catch {
+        /* the next poll retries */
+      }
+    }
+    const timer = window.setInterval(pull, 1500)
+    window.addEventListener('focus', pull)
+    document.addEventListener('visibilitychange', pull)
+    return () => {
+      cancel = true
+      window.clearInterval(timer)
+      window.removeEventListener('focus', pull)
+      document.removeEventListener('visibilitychange', pull)
+    }
+  }, [ready])
 
   useEffect(() => {
     if (!ready) return
@@ -465,8 +554,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           followUps: input.followUps,
           templateId: input.templateId,
           recipeId: input.recipeId,
-          imageDataUrl: input.imageDataUrl,
-          voiceDataUrl: input.voiceDataUrl,
+          attachments: input.attachments?.length ? input.attachments : input.imageDataUrl ? [input.imageDataUrl] : [],
+          voiceMemos: input.voiceMemos?.length ? input.voiceMemos : input.voiceDataUrl ? [input.voiceDataUrl] : [],
+          imageDataUrl: input.attachments?.[0] || input.imageDataUrl,
+          voiceDataUrl: input.voiceMemos?.[0] || input.voiceDataUrl,
           comments: [],
           history: [
             {
@@ -484,6 +575,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
           'TASK_CREATE',
           'tasks',
           `Created task: ${task.title}`,
+        )
+      })
+    },
+
+    updateTask(taskId, input) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const current = s.tasks.find((task) => task.id === taskId)
+        if (!current) return s
+        const at = new Date().toISOString()
+        const attachments = input.attachments ?? (input.imageDataUrl ? [input.imageDataUrl] : [])
+        const voiceMemos = input.voiceMemos ?? (input.voiceDataUrl ? [input.voiceDataUrl] : [])
+        return pushAudit(
+          {
+            ...s,
+            tasks: s.tasks.map((task) =>
+              task.id === taskId
+                ? {
+                    ...task,
+                    title: input.title.trim(),
+                    description: input.description.trim(),
+                    type: input.type,
+                    assigneeIds: input.assigneeIds,
+                    activity: input.activity,
+                    dueDate: input.dueDate,
+                    relatedItemId: input.activity === 'inventory' ? input.relatedItemId : undefined,
+                    followUps: input.followUps,
+                    templateId: input.templateId,
+                    recipeId: input.recipeId,
+                    attachments,
+                    voiceMemos,
+                    imageDataUrl: attachments[0],
+                    voiceDataUrl: voiceMemos[0],
+                    updatedAt: at,
+                    history: [...task.history, { at, text: 'Task edited', userId: currentUser.id }],
+                  }
+                : task,
+            ),
+          },
+          currentUser.id,
+          'TASK_EDIT',
+          'tasks',
+          `Edited task: ${input.title.trim()}`,
         )
       })
     },
@@ -514,7 +648,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
     },
 
-    updateTaskStatus(taskId, status) {
+    updateTaskStatus(taskId, status, note, media) {
       if (!currentUser) return 'Not signed in'
       const current = state.tasks.find((t) => t.id === taskId)
       if (!current) return null
@@ -602,10 +736,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
             id: uid('task'),
             title: next.title,
             description: next.description,
-            type: current.type,
+            type: next.type ?? current.type,
             status: 'todo',
             assigneeIds: next.assigneeIds,
             activity: next.activity,
+            dueDate: next.dueDate,
             recipeId: next.recipeId,
             templateId: next.templateId,
             creatorId: currentUser.id,
@@ -637,9 +772,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
             )
           }
           const consumeChain = status === 'done' && current.status !== 'done' && followUps.length > 0
+          const becomingDone = status === 'done' && current.status !== 'done'
+          const leavingDone = status !== 'done' && current.status === 'done'
+          const statusLine = reward && reward !== t.reward
+            ? `Status → ${status} · ${reward.kind} pending admin review`
+            : `Status → ${status}`
+          const cleanNote = note?.trim()
+          const attachments = media?.attachments?.filter(Boolean) ?? []
+          const voiceMemos = media?.voiceMemos?.filter(Boolean) ?? []
           return {
             ...t,
             status,
+            completedAt: becomingDone ? completedAt.toISOString() : leavingDone ? undefined : t.completedAt,
+            archivedAt: leavingDone ? undefined : t.archivedAt,
             reward,
             followUps: consumeChain ? [] : t.followUps,
             spawnedTaskId: spawned?.id ?? t.spawnedTaskId,
@@ -648,10 +793,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
               ...t.history,
               {
                 at: completedAt.toISOString(),
-                text: reward && reward !== t.reward
-                  ? `Status → ${status} · ${reward.kind} pending admin review`
-                  : `Status → ${status}`,
+                text: cleanNote ? `${statusLine}. ${cleanNote}` : statusLine,
                 userId: currentUser.id,
+                attachments: attachments.length ? attachments : undefined,
+                voiceMemos: voiceMemos.length ? voiceMemos : undefined,
               },
             ],
           }
@@ -671,6 +816,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return null
     },
 
+    addTaskAttachment(taskId, dataUrl) {
+      if (!currentUser || !dataUrl || cap === 'viewer') return
+      setState((s) => {
+        const task = s.tasks.find((item) => item.id === taskId)
+        if (!task) return s
+        if (cap === 'worker') {
+          const assigned = taskAssignees(task)
+          const mine = s.workers.some((worker) => assigned.includes(worker.id) && worker.userId === currentUser.id)
+          if (!mine) return s
+        }
+        const existing = task.attachments?.length ? task.attachments : task.imageDataUrl ? [task.imageDataUrl] : []
+        const attachments = [...existing, dataUrl]
+        const at = new Date().toISOString()
+        return {
+          ...s,
+          tasks: s.tasks.map((item) =>
+            item.id === taskId
+              ? {
+                  ...item,
+                  attachments,
+                  imageDataUrl: attachments[0],
+                  updatedAt: at,
+                  history: [...item.history, { at, text: 'Added a photo', userId: currentUser.id }],
+                }
+              : item,
+          ),
+        }
+      })
+    },
+
     raiseOverduePenalties() {
       setState((s) => {
         const now = Date.now()
@@ -685,6 +860,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         })
         return changed ? { ...s, tasks } : s
+      })
+    },
+
+    archiveWeeklyDoneTasks() {
+      setState((s) => {
+        const tasks = archiveWeeklyDone(s.tasks)
+        return tasks === s.tasks ? s : { ...s, tasks }
       })
     },
 
@@ -1078,13 +1260,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const lines = s.workers.filter((worker) => worker.active).map((worker) => {
           const days = s.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
           const wage = worker.monthlySalary ?? 0
-          const mine = s.tasks.filter((task) => workerRewardInPeriod(task, worker.id, period))
-          const bonus = mine.filter((task) => task.reward?.kind === 'bonus').reduce((sum, task) => sum + (task.reward?.amount ?? 0), 0)
-          const penalty = mine.filter((task) => task.reward?.kind === 'penalty').reduce((sum, task) => sum + (task.reward?.amount ?? 0), 0)
+          const adjustments = workerPayrollAdjustments(s.tasks, worker.id, period)
+          const counted = adjustments.filter((item) => item.status === 'approved')
+          const bonus = counted.filter((item) => item.kind === 'bonus').reduce((sum, item) => sum + item.amount, 0)
+          const penalty = counted.filter((item) => item.kind === 'penalty').reduce((sum, item) => sum + item.amount, 0)
           const open = s.advances.filter((advance) => advance.workerId === worker.id && !advance.payrollRunId && advance.date.startsWith(period))
           open.forEach((advance) => appliedIds.add(advance.id))
           const advance = open.reduce((sum, item) => sum + item.amount, 0)
-          return { workerId: worker.id, days, wage, bonus, penalty, advance, net: wage + bonus - penalty - advance }
+          return { workerId: worker.id, days, wage, bonus, penalty, advance, net: wage + bonus - penalty - advance, adjustments }
         })
         const run: PayrollRun = { id: uid('pay'), period, lines, createdAt: new Date().toISOString() }
         return pushAudit(
@@ -1166,10 +1349,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const serviceLabel =
           input.service === 'battery_change' ? 'Battery change' : input.service === 'service' ? 'Service visit' : 'Inspection'
         const address = [input.street, input.city, input.area].filter(Boolean).join(', ')
+        const locationUrl = input.locationUrl?.trim() || undefined
+        const attachments = input.attachments?.length ? input.attachments : input.photoDataUrl ? [input.photoDataUrl] : []
         const task: Task = {
           id: taskId,
           title: `${serviceLabel}: ${input.firstName} ${input.lastName}`,
-          description: `${address}\n${input.phone}${input.note ? `\n${input.note}` : ''}`,
+          description: [address, input.phone, locationUrl, input.note].filter(Boolean).join('\n'),
           type: 'general',
           status: 'todo',
           assigneeIds: assigned.workerId ? [assigned.workerId] : [],
@@ -1187,15 +1372,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           firstName: input.firstName,
           lastName: input.lastName,
           phone: input.phone,
-          email: input.email,
           street: input.street,
           city: input.city,
           area: input.area,
+          locationUrl,
           service: input.service,
           appointmentAt: new Date(input.appointmentAt).toISOString(),
           workerId: assigned.workerId,
           status: 'scheduled',
-          photoDataUrl: input.photoDataUrl,
+          photoDataUrl: attachments[0],
+          attachments,
           notes: input.note
             ? [{ id: uid('ln'), userId: currentUser.id, text: input.note, createdAt: new Date().toISOString() }]
             : [],
@@ -1226,6 +1412,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const serviceLabel =
           input.service === 'battery_change' ? 'Battery change' : input.service === 'service' ? 'Service visit' : 'Inspection'
         const address = [input.street, input.city, input.area].filter(Boolean).join(', ')
+        const locationUrl = input.locationUrl?.trim() || undefined
+        const attachments = input.attachments?.length ? input.attachments : input.photoDataUrl ? [input.photoDataUrl] : []
         const taskStatus =
           status === 'done'
             ? ('done' as const)
@@ -1245,14 +1433,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     firstName: input.firstName,
                     lastName: input.lastName,
                     phone: input.phone,
-                    email: input.email,
                     street: input.street,
                     city: input.city,
                     area: input.area,
+                    locationUrl,
                     service: input.service,
                     appointmentAt,
                     workerId: assigned.workerId,
-                    photoDataUrl: input.photoDataUrl,
+                    photoDataUrl: attachments[0],
+                    attachments,
                     status,
                     notes: note
                       ? [...item.notes, { id: uid('ln'), userId: currentUser.id, text: note, createdAt: new Date().toISOString() }]
@@ -1265,7 +1454,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 ? {
                     ...task,
                     title: `${serviceLabel}: ${input.firstName} ${input.lastName}`,
-                    description: `${address}\n${input.phone}`,
+                    description: [address, input.phone, locationUrl].filter(Boolean).join('\n'),
                     dueDate: appointmentAt,
                     assigneeIds: assigned.workerId ? [assigned.workerId] : [],
                     status: status !== lead.status ? taskStatus : task.status,
@@ -1445,8 +1634,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             team: input.team.trim() || linked?.team || 'Line',
             active: user ? user.active : input.active,
             userId: user?.id ?? linked?.userId,
-            phone: input.phone,
-            skills: input.skills,
+            phone: input.phone ?? linked?.phone,
+            skills: input.skills ?? linked?.skills ?? [],
             dailyWage: linked?.dailyWage ?? 0,
             monthlySalary: input.monthlySalary,
           }

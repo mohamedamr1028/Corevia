@@ -3,17 +3,31 @@ import { Navigate } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
 import { Mark } from '../components/Mark'
 
+const EMAIL_DOMAIN = '@corevia.energy'
+
+function emailName(value: string) {
+  const at = value.indexOf('@')
+  return (at === -1 ? value : value.slice(0, at)).replace(/\s/g, '')
+}
+
 export function Login() {
   const { currentUser, login, language, setLanguage } = useApp()
-  const [email, setEmail] = useState('admin@corevia.energy')
-  const [password, setPassword] = useState('admin123')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [emailOpen, setEmailOpen] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   if (currentUser) return <Navigate to="/" replace />
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    setError(login(email, password))
+    const name = emailName(email)
+    if (!name) {
+      setError('Enter the name in front of @corevia.energy')
+      return
+    }
+    setError(login(`${name}${EMAIL_DOMAIN}`, password))
   }
 
   return (
@@ -35,7 +49,7 @@ export function Login() {
       </section>
 
       <section className="login-panel">
-        <form className="login-card" onSubmit={onSubmit}>
+        <form className="login-card" autoComplete="off" onSubmit={onSubmit}>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
             <select className="select" aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'ar')}>
               <option value="en">English</option>
@@ -50,26 +64,41 @@ export function Login() {
           <label className="label" htmlFor="email">
             Email
           </label>
-          <input
-            id="email"
-            className="field"
-            style={{ width: '100%', marginBottom: 12 }}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="username"
-          />
+          <div style={{ display: 'flex', alignItems: 'stretch', marginBottom: 12 }}>
+            <input
+              id="email"
+              name="corevia-sign-in-email"
+              className="field"
+              style={{ flex: 1, width: 'auto', borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+              value={email}
+              placeholder="name"
+              onChange={(e) => setEmail(emailName(e.target.value))}
+              autoComplete="off"
+              readOnly={!emailOpen}
+              onFocus={() => setEmailOpen(true)}
+            />
+            <span
+              className="field"
+              style={{ width: 'auto', borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 0, color: 'var(--ink-muted)' }}
+            >
+              {EMAIL_DOMAIN}
+            </span>
+          </div>
 
           <label className="label" htmlFor="password">
             Password
           </label>
           <input
             id="password"
+            name="corevia-sign-in-password"
             type="password"
             className="field"
             style={{ width: '100%', marginBottom: 12 }}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
+            autoComplete="off"
+            readOnly={!passwordOpen}
+            onFocus={() => setPasswordOpen(true)}
           />
 
           {error && (

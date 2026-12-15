@@ -103,9 +103,12 @@ export interface TaskFollowUp {
   description: string
   assigneeIds: string[]
   activity: TaskActivity
+  type?: TaskType
   relatedItemId?: string
   recipeId?: string
   templateId?: string
+  /** This step's own due time. Its bonus or penalty is judged from this, not the task before it. */
+  dueDate?: string
 }
 
 export interface RecipeLine {
@@ -171,6 +174,16 @@ export interface AttendanceMark {
   present: boolean
 }
 
+export interface PayrollAdjustment {
+  taskId: string
+  title: string
+  kind: 'bonus' | 'penalty'
+  status: 'approved' | 'rejected'
+  /** Reward amount. Rejected lines stay visible but are not added to the totals. */
+  amount: number
+  decidedAt?: string
+}
+
 export interface PayrollLine {
   workerId: string
   days: number
@@ -179,6 +192,8 @@ export interface PayrollLine {
   penalty: number
   advance: number
   net: number
+  /** Tasks behind the bonus and penalty, including ones that were rejected. */
+  adjustments?: PayrollAdjustment[]
 }
 
 export interface SalaryAdvance {
@@ -218,11 +233,15 @@ export interface Lead {
   street: string
   city: string
   area: string
+  /** Map link for the visit, such as a Google Maps URL. */
+  locationUrl?: string
   service: ServiceKind
   appointmentAt: string
   workerId?: string
   status: LeadStatus
+  /** Older leads stored a single photo here. New leads use attachments. */
   photoDataUrl?: string
+  attachments?: string[]
   notes: LeadNote[]
   taskId?: string
   createdAt: string
@@ -258,6 +277,9 @@ export interface TaskTemplate {
 export interface Task extends MediaNote {
   id: string
   title: string
+  /** Older tasks stored one photo and one voice memo. New tasks use these lists. */
+  attachments?: string[]
+  voiceMemos?: string[]
   description: string
   type: TaskType
   status: TaskStatus
@@ -275,8 +297,12 @@ export interface Task extends MediaNote {
   reward?: TaskReward
   /** Set once, when this task opens the next step, so Done cannot open it again. */
   spawnedTaskId?: string
+  /** When this task was last marked done. */
+  completedAt?: string
+  /** Set when a done task leaves the board at the start of a later week. */
+  archivedAt?: string
   comments: TaskComment[]
-  history: { at: string; text: string; userId: string }[]
+  history: { at: string; text: string; userId: string; attachments?: string[]; voiceMemos?: string[] }[]
   createdAt: string
   updatedAt: string
 }

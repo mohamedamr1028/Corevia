@@ -3,55 +3,85 @@ import { format } from 'date-fns'
 import { useApp } from '../store/AppContext'
 import type { Lead, LeadStatus, ServiceKind } from '../types'
 
+function leadPhotos(lead?: Pick<Lead, 'attachments' | 'photoDataUrl'>) {
+  if (lead?.attachments?.length) return lead.attachments
+  return lead?.photoDataUrl ? [lead.photoDataUrl] : []
+}
+
+const halfHours = Array.from({ length: 48 }, (_, index) => {
+  const hour = Math.floor(index / 2)
+  const minute = index % 2 === 0 ? 0 : 30
+  return {
+    value: `${String(hour).padStart(2, '0')}:${minute === 0 ? '00' : '30'}`,
+    label: format(new Date(2000, 0, 1, hour, minute), 'h:mm a'),
+  }
+})
+
+function snapHalfHour(date: Date) {
+  const next = new Date(date)
+  next.setSeconds(0, 0)
+  const minutes = date.getMinutes()
+  if (minutes === 0 || minutes === 30) return next
+  if (minutes < 15) next.setMinutes(0)
+  else if (minutes < 45) next.setMinutes(30)
+  else next.setHours(next.getHours() + 1, 0, 0, 0)
+  return next
+}
+
 const empty = {
   firstName: '',
   lastName: '',
   phone: '',
-  email: '',
   street: '',
   city: '',
   area: '',
+  locationUrl: '',
   service: 'battery_change' as ServiceKind,
-  appointmentAt: '',
+  appointmentDate: '',
+  appointmentTime: '',
   workerId: '',
   note: '',
-  photoDataUrl: '' as string | undefined,
+  attachments: [] as string[],
 }
 
 export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) => void; lead?: Lead }) {
   const { state, createLead, updateLead } = useApp()
-  const [form, setForm] = useState(() =>
-    lead
+  const [form, setForm] = useState(() => {
+    const appointment = lead ? snapHalfHour(new Date(lead.appointmentAt)) : null
+    return lead
       ? {
           firstName: lead.firstName,
           lastName: lead.lastName,
           phone: lead.phone,
-          email: lead.email ?? '',
           street: lead.street,
           city: lead.city,
           area: lead.area,
+          locationUrl: lead.locationUrl ?? '',
           service: lead.service,
-          appointmentAt: format(new Date(lead.appointmentAt), "yyyy-MM-dd'T'HH:mm"),
+          appointmentDate: format(appointment!, 'yyyy-MM-dd'),
+          appointmentTime: format(appointment!, 'HH:mm'),
           workerId: lead.workerId ?? '',
           status: lead.status,
           note: '',
-          photoDataUrl: lead.photoDataUrl,
+          attachments: leadPhotos(lead),
         }
-      : { ...empty, status: 'scheduled' as LeadStatus },
-  )
+      : { ...empty, status: 'scheduled' as LeadStatus }
+  })
   const linkedUsers = new Set(state.workers.map((worker) => worker.userId).filter(Boolean))
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     const payload = {
       ...form,
-      email: form.email || undefined,
       workerId: form.workerId || undefined,
-      photoDataUrl: form.photoDataUrl,
+      locationUrl: form.locationUrl.trim() || undefined,
+      attachments: form.attachments,
+      photoDataUrl: form.attachments[0],
     }
-    if (lead) updateLead(lead.id, { ...payload, status: form.status, note: form.note })
-    else createLead({ ...payload, note: form.note })
-    onDone(form.appointmentAt)
+    const appointmentAt = `${form.appointmentDate}T${form.appointmentTime}`
+    if (lead) updateLead(lead.id, { ...payload, appointmentAt, status: form.status, note: form.note })
+    else createLead({ ...payload, appointmentAt, note: form.note })
+    onDone(appointmentAt)
   }
 
   return (
@@ -68,10 +98,6 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
         <label className="label">Phone</label>
         <input className="field" style={{ width: '100%' }} required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
       </div>
-      <div>
-        <label className="label">Email</label>
-        <input className="field" style={{ width: '100%' }} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-      </div>
       <div className="full">
         <label className="label">Street</label>
         <input className="field" style={{ width: '100%' }} required value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} />
@@ -84,6 +110,17 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
         <label className="label">Area</label>
         <input className="field" style={{ width: '100%' }} required value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} />
       </div>
+      <div className="full">
+        <label className="label">Location link</label>
+        <input
+          className="field"
+          style={{ width: '100%' }}
+          type="url"
+          placeholder="https://maps.google.com/..."
+          value={form.locationUrl}
+          onChange={(e) => setForm({ ...form, locationUrl: e.target.value })}
+        />
+      </div>
       <div>
         <label className="label">Visit type</label>
         <select className="select" style={{ width: '100%' }} value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value as ServiceKind })}>
@@ -93,8 +130,17 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
         </select>
       </div>
       <div>
-        <label className="label">Appointment</label>
-        <input className="field" style={{ width: '100%' }} type="datetime-local" required value={form.appointmentAt} onChange={(e) => setForm({ ...form, appointmentAt: e.target.value })} />
+        <label className="label">Date</label>
+        <input className="field" style={{ width: '100%' }} type="date" required value={form.appointmentDate} onChange={(e) => setForm({ ...form, appointmentDate: e.target.value })} />
+      </div>
+      <div>
+        <label className="label">Time</label>
+        <select className="select" style={{ width: '100%' }} required value={form.appointmentTime} onChange={(e) => setForm({ ...form, appointmentTime: e.target.value })}>
+          <option value="">Choose a time</option>
+          {halfHours.map((slot) => (
+            <option key={slot.value} value={slot.value}>{slot.label}</option>
+          ))}
+        </select>
       </div>
       {lead && (
         <div>
@@ -140,27 +186,44 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
       )}
       <div className="full">
         <label className="btn btn-ghost btn-sm">
-          Attachment
+          Add attachments
           <input
             type="file"
             accept="image/*"
+            multiple
             hidden
             onChange={(e) => {
-              const file = e.target.files?.[0]
+              const files = [...(e.target.files ?? [])]
               e.target.value = ''
-              if (!file) return
-              const reader = new FileReader()
-              reader.onload = () => setForm({ ...form, photoDataUrl: String(reader.result) })
-              reader.readAsDataURL(file)
+              if (!files.length) return
+              Promise.all(
+                files.map(
+                  (file) =>
+                    new Promise<string>((resolve) => {
+                      const reader = new FileReader()
+                      reader.onload = () => resolve(String(reader.result))
+                      reader.readAsDataURL(file)
+                    }),
+                ),
+              ).then((urls) => setForm((current) => ({ ...current, attachments: [...current.attachments, ...urls] })))
             }}
           />
         </label>
-        {form.photoDataUrl && (
-          <div style={{ marginTop: 8 }}>
-            <img src={form.photoDataUrl} alt="" style={{ display: 'block', maxWidth: 220, borderRadius: 8 }} />
-            <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 8 }} onClick={() => setForm({ ...form, photoDataUrl: undefined })}>
-              Remove attachment
-            </button>
+        {form.attachments.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
+            {form.attachments.map((src, index) => (
+              <div key={`${index}-${src.slice(0, 32)}`}>
+                <img src={src} alt="" style={{ display: 'block', width: 120, height: 90, objectFit: 'cover', borderRadius: 8 }} />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ marginTop: 8 }}
+                  onClick={() => setForm({ ...form, attachments: form.attachments.filter((_, item) => item !== index) })}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -187,7 +250,6 @@ export function LeadPreview({ leadId }: { leadId: string }) {
     ['First name', lead.firstName],
     ['Last name', lead.lastName],
     ['Phone', lead.phone],
-    ['Email', lead.email || '—'],
     ['Street', lead.street],
     ['City', lead.city],
     ['Area', lead.area],
@@ -206,10 +268,20 @@ export function LeadPreview({ leadId }: { leadId: string }) {
           <strong>{value}</strong>
         </div>
       ))}
-      {lead.photoDataUrl && (
+      {lead.locationUrl && (
+        <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8 }}>
+          <span className="muted">Location</span>
+          <a href={lead.locationUrl} target="_blank" rel="noreferrer">{lead.locationUrl}</a>
+        </div>
+      )}
+      {leadPhotos(lead).length > 0 && (
         <div>
-          <span className="muted">Attachment</span>
-          <img src={lead.photoDataUrl} alt="" style={{ display: 'block', marginTop: 8, maxWidth: '100%', borderRadius: 12 }} />
+          <span className="muted">Attachments</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            {leadPhotos(lead).map((src, index) => (
+              <img key={index} src={src} alt="" style={{ width: 140, height: 100, objectFit: 'cover', borderRadius: 12 }} />
+            ))}
+          </div>
         </div>
       )}
       <div>

@@ -8,14 +8,12 @@ import type { User, Worker } from '../types'
 
 const emptyForm = {
   name: '',
-  email: '',
+  email: '@corevia.energy',
   password: '',
   role: 'worker',
   active: true,
-  phone: '',
   department: 'Assembly',
   team: 'Line A',
-  skills: '',
   monthlySalary: 0,
 }
 
@@ -66,10 +64,8 @@ export function Workers() {
       password: '',
       role: person.user?.role ?? 'worker',
       active: person.user?.active ?? person.worker?.active ?? true,
-      phone: person.worker?.phone ?? '',
       department: person.worker?.department ?? 'Assembly',
       team: person.worker?.team ?? 'Line A',
-      skills: person.worker?.skills.join(', ') ?? '',
       monthlySalary: person.worker?.monthlySalary ?? 0,
     })
     setOpen(true)
@@ -87,8 +83,6 @@ export function Workers() {
       active: form.active,
       department: form.department,
       team: form.team,
-      phone: form.phone,
-      skills: form.skills.split(',').map((item) => item.trim()).filter(Boolean),
       monthlySalary: form.monthlySalary,
     })
     if (message) {
@@ -121,7 +115,6 @@ export function Workers() {
                 <th>Role</th>
                 <th>Department</th>
                 <th>Team</th>
-                <th>Phone</th>
                 <th>Monthly salary</th>
                 <th>Status</th>
                 <th></th>
@@ -138,7 +131,6 @@ export function Workers() {
                     <td>{person.user ? roleName(state.customRoles, person.user.role) : '—'}</td>
                     <td>{person.worker?.department || '—'}</td>
                     <td>{person.worker?.team || '—'}</td>
-                    <td>{person.worker?.phone || '—'}</td>
                     <td>{person.worker ? formatEGP(person.worker.monthlySalary ?? 0, state.settings.currency) : '—'}</td>
                     <td>
                       <span className={`badge ${active ? 'ok' : 'neutral'}`}>
@@ -157,7 +149,7 @@ export function Workers() {
               })}
               {!people.length && (
                 <tr>
-                  <td colSpan={9} className="empty">No people yet. Add a person to give them a login and a work record.</td>
+                  <td colSpan={8} className="empty">No people yet. Add a person to give them a login and a work record.</td>
                 </tr>
               )}
             </tbody>
@@ -171,19 +163,15 @@ export function Workers() {
             <label className="label">Name</label>
             <input className="field" style={{ width: '100%' }} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </div>
-          <div>
-            <label className="label">Phone</label>
-            <input className="field" style={{ width: '100%' }} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} disabled={!workFields} />
-          </div>
           {loginFields && (
             <>
               <div>
                 <label className="label">Login email</label>
-                <input className="field" style={{ width: '100%' }} type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <input className="field" style={{ width: '100%' }} type="email" required autoComplete="off" name="person-email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <div>
                 <label className="label">Password {editing ? '(leave blank to keep)' : ''}</label>
-                <input className="field" style={{ width: '100%' }} type="password" required={!editing} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <input className="field" style={{ width: '100%' }} type="password" required={!editing} autoComplete="new-password" name="person-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
               <div>
                 <label className="label">Role</label>
@@ -220,10 +208,6 @@ export function Workers() {
               <div>
                 <label className="label">Team</label>
                 <input className="field" style={{ width: '100%' }} required value={form.team} onChange={(e) => setForm({ ...form, team: e.target.value })} />
-              </div>
-              <div className="full">
-                <label className="label">Skills (comma separated)</label>
-                <input className="field" style={{ width: '100%' }} value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} />
               </div>
               <div>
                 <label className="label">Monthly salary</label>
