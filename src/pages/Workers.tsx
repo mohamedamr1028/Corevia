@@ -25,7 +25,7 @@ type PersonRow = {
 }
 
 export function Workers() {
-  const { state, currentUser, capability, savePerson } = useApp()
+  const { state, currentUser, capability, savePerson, language } = useApp()
   const isAdmin = capability === 'admin'
   const canEdit = !!currentUser && ['admin', 'supervisor'].includes(capability)
   const [open, setOpen] = useState(false)
@@ -128,7 +128,7 @@ export function Workers() {
                   <tr key={person.key}>
                     <td style={{ fontWeight: 700 }}>{person.name}</td>
                     <td>{person.user?.email || '—'}</td>
-                    <td>{person.user ? roleName(state.customRoles, person.user.role) : '—'}</td>
+                    <td>{person.user ? roleName(state.customRoles, person.user.role, language) : '—'}</td>
                     <td>{person.worker?.department || '—'}</td>
                     <td>{person.worker?.team || '—'}</td>
                     <td>{person.worker ? formatEGP(person.worker.monthlySalary ?? 0, state.settings.currency) : '—'}</td>
@@ -177,7 +177,7 @@ export function Workers() {
                 <label className="label">Role</label>
                 <select className="select" style={{ width: '100%' }} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                   {ROLES.map((role) => (
-                    <option key={role} value={role}>{roleLabel(role)}</option>
+                    <option key={role} value={role}>{roleLabel(role, language)}</option>
                   ))}
                   {state.customRoles.map((role) => (
                     <option key={role.id} value={role.id}>{role.name}</option>

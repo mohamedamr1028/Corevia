@@ -14,7 +14,7 @@ import { useApp } from '../store/AppContext'
 import { formatEGP, inProgressOpenedAt, inventoryValue, isLowStock, openDuration, statusLabel, taskAssignees, taskHasStarted } from '../lib/utils'
 
 export function Dashboard() {
-  const { state, currentUser, capability, balanceOf } = useApp()
+  const { state, currentUser, capability, balanceOf, language } = useApp()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -114,7 +114,7 @@ export function Dashboard() {
                               : 'neutral'
                         }`}
                       >
-                        {statusLabel(t.status)}
+                        {statusLabel(t.status, language)}
                       </span>
                     </td>
                     <td>

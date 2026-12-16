@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { format } from 'date-fns'
+import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
 
 export function Supplies() {
-  const { state, capability, decideSupply } = useApp()
+  const { state, capability, decideSupply, language } = useApp()
+  const t = (key: string) => translate(language, key)
   const isAdmin = capability === 'admin'
   const [assignees, setAssignees] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -63,7 +65,7 @@ export function Supplies() {
                               setError(message ?? '')
                             }}
                           >
-                            Approve
+                            {t('approve')}
                           </button>
                           <button
                             type="button"
@@ -73,7 +75,7 @@ export function Supplies() {
                               setError(message ?? '')
                             }}
                           >
-                            Reject
+                            {t('reject')}
                           </button>
                         </div>
                       )}

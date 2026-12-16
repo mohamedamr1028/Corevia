@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
+import { ar as arLocale, enUS } from 'date-fns/locale'
 import { Archive, LayoutGrid, List, Mic, Plus, Square } from 'lucide-react'
 import { Modal } from '../components/Modal'
 import { RecipeTable } from '../components/RecipeTable'
@@ -20,8 +21,28 @@ function taskVoices(task?: { voiceMemos?: string[]; voiceDataUrl?: string }) {
   return task?.voiceDataUrl ? [task.voiceDataUrl] : []
 }
 
-function historyText(text: string) {
-  return text.replace(/^Status → ([a-z_]+)/, (_, status: string) => `Status → ${statusLabel(status)}`)
+function historyText(text: string, lang: 'en' | 'ar') {
+  return text.replace(/^Status → ([a-z_]+)/, (_, status: string) => `Status → ${statusLabel(status, lang)}`)
+}
+
+function dayAndTime(iso: string, lang: 'en' | 'ar') {
+  const date = new Date(iso)
+  const locale = lang === 'ar' ? arLocale : enUS
+  return {
+    day: format(date, 'd MMM', { locale }),
+    time: format(date, 'h:mm a', { locale }),
+  }
+}
+
+function When({ label, iso, lang }: { label: string; iso: string; lang: 'en' | 'ar' }) {
+  const when = dayAndTime(iso, lang)
+  return (
+    <span className="task-when-item">
+      <span className="muted">{label}</span>
+      <bdi className="chip">{when.day}</bdi>
+      <bdi className="chip">{when.time}</bdi>
+    </span>
+  )
 }
 
 function toLocalInput(iso?: string) {
@@ -362,8 +383,8 @@ export function Tasks() {
     <div className="stack">
       {isAdmin && state.tasks.some((task) => rewardWaiting(task)) && (
         <section className="panel panel-pad">
-          <h3 style={{ marginTop: 0 }}>Bonus and penalty review</h3>
-          <p className="muted" style={{ marginTop: 0 }}>Approve or reject each person on the task.</p>
+          <h3 style={{ marginTop: 0 }}>{t('rewardReview')}</h3>
+          <p className="muted" style={{ marginTop: 0 }}>{t('rewardReviewLead')}</p>
           <div className="stack">
             {state.tasks
               .filter((task) => rewardWaiting(task))
@@ -384,8 +405,8 @@ export function Tasks() {
                           <span>{name}</span>
                           {decision.status === 'pending' ? (
                             <>
-                              <button className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved', decision.workerId)}>Approve</button>
-                              <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected', decision.workerId)}>Reject</button>
+                              <button className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved', decision.workerId)}>{t('approve')}</button>
+                              <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected', decision.workerId)}>{t('reject')}</button>
                             </>
                           ) : (
                             <span className="chip">{decision.status}</span>
@@ -396,8 +417,8 @@ export function Tasks() {
                     {!decisions.length && (
                       <div className="toolbar">
                         <span className="muted">No person is assigned</span>
-                        <button className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved')}>Approve</button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected')}>Reject</button>
+                        <button className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved')}>{t('approve')}</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected')}>{t('reject')}</button>
                       </div>
                     )}
                   </div>
@@ -458,7 +479,7 @@ export function Tasks() {
                       <tr key={task.id} style={{ cursor: 'pointer' }} onClick={() => setDetail(task)}>
                         <td style={{ fontWeight: 600 }}>{task.title}</td>
                         <td>{names(taskAssignees(task))}</td>
-                        <td>{statusLabel(task.status)}</td>
+                        <td>{statusLabel(task.status, lang)}</td>
                         <td>{finished ? format(new Date(finished), 'dd MMM yyyy') : '—'}</td>
                       </tr>
                     )
@@ -473,7 +494,7 @@ export function Tasks() {
           {columns.map((col) => (
             <div className="kanban-col" key={col}>
               <h3>
-                {statusLabel(col)} · {tasks.filter((task) => task.status === col).length}
+                {statusLabel(col, lang)} · {tasks.filter((task) => task.status === col).length}
               </h3>
               {tasks
                 .filter((task) => task.status === col)
@@ -489,12 +510,20 @@ export function Tasks() {
                     <div className="muted" style={{ fontSize: '0.78rem', marginTop: 8 }}>
                       {names(taskAssignees(task))}
                       {task.managerId ? ` · ${t('manager')} ${state.workers.find((worker) => worker.id === task.managerId)?.name ?? ''}` : ''}
-                      {task.startDate && !taskHasStarted(task, now) ? ` · ${t('starts')} ${format(new Date(task.startDate), 'dd MMM HH:mm')}` : ''}
-                      {task.dueDate ? ` · ${t('due')} ${format(new Date(task.dueDate), 'dd MMM HH:mm')}` : ''}
-                      {task.status === 'blocked' && !!task.missingSupplies?.length && (
-                        <div>{t('missingSupplies')}: {task.missingSupplies.map((item) => item.quantity ? `${item.name} × ${item.quantity}` : item.name).join(', ')}</div>
-                      )}
                     </div>
+                    {(task.dueDate || (task.startDate && !taskHasStarted(task, now))) && (
+                      <div className="task-when">
+                        {task.startDate && !taskHasStarted(task, now) && (
+                          <When label={t('starts')} iso={task.startDate} lang={lang} />
+                        )}
+                        {task.dueDate && <When label={t('due')} iso={task.dueDate} lang={lang} />}
+                      </div>
+                    )}
+                    {task.status === 'blocked' && !!task.missingSupplies?.length && (
+                      <div className="muted" style={{ fontSize: '0.78rem', marginTop: 8 }}>
+                        {t('missingSupplies')}: {task.missingSupplies.map((item) => item.quantity ? `${item.name} × ${item.quantity}` : item.name).join(', ')}
+                      </div>
+                    )}
                   </div>
                 ))}
             </div>
@@ -522,7 +551,7 @@ export function Tasks() {
                     <td>{task.type}</td>
                     <td>{task.activity ?? 'general'}</td>
                     <td>{names(taskAssignees(task))}</td>
-                    <td>{statusLabel(task.status)}</td>
+                    <td>{statusLabel(task.status, lang)}</td>
                     <td>{task.startDate ? format(new Date(task.startDate), 'dd MMM yyyy HH:mm') : '—'}</td>
                     <td>{task.dueDate ? format(new Date(task.dueDate), 'dd MMM yyyy HH:mm') : '—'}</td>
                   </tr>
@@ -1104,7 +1133,7 @@ export function Tasks() {
                     setStatusNote('')
                   }}
                 >
-                  {statusLabel(status)}
+                  {statusLabel(status, lang)}
                 </button>
               ))}
             </div>
@@ -1113,7 +1142,7 @@ export function Tasks() {
             ) : null}
             {moveStatus && canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
               <div className="stack">
-                <label className="label">{t('moveComment')} · {statusLabel(moveStatus)}</label>
+                <label className="label">{t('moveComment')} · {statusLabel(moveStatus, lang)}</label>
                 <textarea className="textarea" value={moveNote} onChange={(e) => setMoveNote(e.target.value)} placeholder={t('moveComment')} />
                 {moveStatus === 'blocked' && (
                   <div className="stack">
@@ -1256,7 +1285,7 @@ export function Tasks() {
                   <div className="timeline-item" key={idx}>
                     <div className="timeline-dot" />
                     <div>
-                      <div>{historyText(entry.text)}</div>
+                      <div>{historyText(entry.text, lang)}</div>
                       {!!entry.supplies?.length && (
                         <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
                           {entry.supplies.map((item, supplyIndex) => (

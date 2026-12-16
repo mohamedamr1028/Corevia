@@ -35,8 +35,8 @@ export function actsAs(customRoles: CustomRole[] | undefined, role: string | und
   return customRoles?.find((item) => item.id === role)?.actsAs ?? 'viewer'
 }
 
-export function roleName(customRoles: CustomRole[] | undefined, role: string): string {
-  return customRoles?.find((item) => item.id === role)?.name ?? roleLabel(role)
+export function roleName(customRoles: CustomRole[] | undefined, role: string, lang: 'en' | 'ar' = 'en'): string {
+  return customRoles?.find((item) => item.id === role)?.name ?? roleLabel(role, lang)
 }
 
 function screenPath(path: string) {

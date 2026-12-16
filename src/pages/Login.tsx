@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
+import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
 import { Mark } from '../components/Mark'
 
@@ -12,6 +13,7 @@ function emailName(value: string) {
 
 export function Login() {
   const { currentUser, login, language, setLanguage } = useApp()
+  const t = (key: string) => translate(language, key)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [emailOpen, setEmailOpen] = useState(false)
@@ -24,10 +26,11 @@ export function Login() {
     e.preventDefault()
     const name = emailName(email)
     if (!name) {
-      setError('Enter the name in front of @corevia.energy')
+      setError(t('needEmailName'))
       return
     }
-    setError(login(`${name}${EMAIL_DOMAIN}`, password))
+    const message = login(`${name}${EMAIL_DOMAIN}`, password)
+    setError(message ? t('badLogin') : null)
   }
 
   return (
@@ -38,10 +41,8 @@ export function Login() {
             <Mark />
             <strong style={{ fontFamily: 'var(--display)', fontSize: '1.4rem' }}>Corevia Energy</strong>
           </div>
-          <h1>Work, stock, and visits in one place.</h1>
-          <p>
-            Sign in to see your tasks, stock movements, and appointments.
-          </p>
+          <h1>{t('loginHeroTitle')}</h1>
+          <p>{t('loginHeroText')}</p>
         </div>
         <div className="muted" style={{ color: 'rgba(243,250,246,0.65)' }}>
           Corevia Energy
@@ -56,37 +57,33 @@ export function Login() {
               <option value="ar">العربية</option>
             </select>
           </div>
-          <h2>Sign in</h2>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Sign in with the account you were given.
+          <h2>{t('signIn')}</h2>
+          <p className="muted login-lead">
+            {t('signInLead')}
           </p>
 
           <label className="label" htmlFor="email">
-            Email
+            {t('email')}
           </label>
-          <div style={{ display: 'flex', alignItems: 'stretch', marginBottom: 12 }}>
+          <div className="email-row" dir="ltr">
             <input
               id="email"
               name="corevia-sign-in-email"
               className="field"
-              style={{ flex: 1, width: 'auto', borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
               value={email}
-              placeholder="name"
+              placeholder={t('emailName')}
               onChange={(e) => setEmail(emailName(e.target.value))}
               autoComplete="off"
               readOnly={!emailOpen}
               onFocus={() => setEmailOpen(true)}
             />
-            <span
-              className="field"
-              style={{ width: 'auto', borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 0, color: 'var(--ink-muted)' }}
-            >
+            <span className="field email-domain" dir="ltr">
               {EMAIL_DOMAIN}
             </span>
           </div>
 
           <label className="label" htmlFor="password">
-            Password
+            {t('password')}
           </label>
           <input
             id="password"
@@ -108,7 +105,7 @@ export function Login() {
           )}
 
           <button className="btn btn-primary" style={{ width: '100%' }} type="submit">
-            Enter workspace
+            {t('enterWorkspace')}
           </button>
         </form>
       </section>

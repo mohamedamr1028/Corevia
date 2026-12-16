@@ -509,6 +509,21 @@ table.data tr:hover td {
   font-size: 0.95rem;
 }
 
+.task-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.task-when-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -612,6 +627,46 @@ table.data tr:hover td {
 .login-card h2 {
   margin: 0 0 6px;
   font-family: var(--display);
+}
+
+.login-lead {
+  margin-top: 0;
+  line-height: 1.6;
+}
+
+.email-row {
+  display: flex;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+.email-row input.field {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.email-domain {
+  width: auto;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-inline-start: 0;
+}
+
+html[dir='rtl'] .login-hero h1 {
+  line-height: 1.45;
+  max-width: 16ch;
+}
+
+html[dir='rtl'] .login-card h2,
+html[dir='rtl'] .login-lead {
+  line-height: 1.7;
 }
 
 .demo-accounts {

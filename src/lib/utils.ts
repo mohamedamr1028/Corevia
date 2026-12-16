@@ -221,14 +221,23 @@ export function initials(name: string) {
     .toUpperCase()
 }
 
-export function roleLabel(role: string) {
-  const map: Record<string, string> = {
-    admin: 'System Administrator',
-    supervisor: 'Operations Supervisor',
-    storekeeper: 'Warehouse Storekeeper',
-    worker: 'Worker / Technician',
-    viewer: 'Manager / Viewer',
-  }
+export function roleLabel(role: string, lang: 'en' | 'ar' = 'en') {
+  const map: Record<string, string> =
+    lang === 'ar'
+      ? {
+          admin: 'مدير النظام',
+          supervisor: 'مشرف التشغيل',
+          storekeeper: 'أمين المخزن',
+          worker: 'عامل',
+          viewer: 'مشاهد',
+        }
+      : {
+          admin: 'System Administrator',
+          supervisor: 'Operations Supervisor',
+          storekeeper: 'Warehouse Storekeeper',
+          worker: 'Worker / Technician',
+          viewer: 'Manager / Viewer',
+        }
   return map[role] ?? role
 }
 
@@ -300,12 +309,10 @@ export function openDuration(from: string, now = Date.now()) {
   return `${seconds}s`
 }
 
-export function statusLabel(status: string) {
-  const map: Record<string, string> = {
-    todo: 'To Do',
-    in_progress: 'In Progress',
-    blocked: 'Blocked',
-    done: 'Done',
-  }
+export function statusLabel(status: string, lang: 'en' | 'ar' = 'en') {
+  const map: Record<string, string> =
+    lang === 'ar'
+      ? { todo: 'للتنفيذ', in_progress: 'قيد التنفيذ', blocked: 'متوقفة', done: 'منجزة' }
+      : { todo: 'To Do', in_progress: 'In Progress', blocked: 'Blocked', done: 'Done' }
   return map[status] ?? status
 }

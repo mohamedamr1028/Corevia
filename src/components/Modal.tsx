@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { translate } from '../i18n'
+import { useApp } from '../store/AppContext'
 
 export function Modal({
   open,
@@ -11,6 +13,7 @@ export function Modal({
   onClose: () => void
   children: ReactNode
 }) {
+  const { language } = useApp()
   if (!open) return null
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -18,7 +21,7 @@ export function Modal({
         <div className="section-title">
           <h3>{title}</h3>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>
-            Close
+            {translate(language, 'close')}
           </button>
         </div>
         {children}
