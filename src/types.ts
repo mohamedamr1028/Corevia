@@ -74,6 +74,11 @@ export interface MediaNote {
   voiceDataUrl?: string
 }
 
+export interface MissingSupply {
+  name: string
+  quantity?: string
+}
+
 export interface TaskComment extends MediaNote {
   id: string
   userId: string
@@ -84,8 +89,15 @@ export interface TaskComment extends MediaNote {
 export interface RewardDecision {
   workerId: string
   status: 'pending' | 'approved' | 'rejected'
+  /** This person's amount. Older rewards used the single amount on the task. */
+  amount?: number
   decidedBy?: string
   decidedAt?: string
+}
+
+export interface PersonAmount {
+  workerId: string
+  amount: number
 }
 
 export interface TaskReward {
@@ -109,6 +121,10 @@ export interface TaskFollowUp {
   templateId?: string
   /** This step's own due time. Its bonus or penalty is judged from this, not the task before it. */
   dueDate?: string
+  /** Set only when this step has more than one assignee. That person is the only worker who can move it. */
+  managerId?: string
+  bonuses?: PersonAmount[]
+  penalties?: PersonAmount[]
 }
 
 export interface RecipeLine {
@@ -286,8 +302,16 @@ export interface Task extends MediaNote {
   /** Legacy single assignee. Prefer assigneeIds. */
   assigneeId?: string
   assigneeIds?: string[]
+  /** Set only when more than one person is assigned. That person is the only worker who can move the task. */
+  managerId?: string
+  /** Blank means this task has no bonus. Each assigned person can have a different amount. */
+  bonuses?: PersonAmount[]
+  /** Blank means this task has no penalty. Each assigned person can have a different amount. */
+  penalties?: PersonAmount[]
   activity?: TaskActivity
   creatorId: string
+  /** Hidden from assigned workers until this time. Empty means it shows immediately. */
+  startDate?: string
   dueDate?: string
   relatedItemId?: string
   parentTaskId?: string
@@ -301,8 +325,10 @@ export interface Task extends MediaNote {
   completedAt?: string
   /** Set when a done task leaves the board at the start of a later week. */
   archivedAt?: string
+  /** What was missing the last time this task was moved to Blocked. */
+  missingSupplies?: MissingSupply[]
   comments: TaskComment[]
-  history: { at: string; text: string; userId: string; attachments?: string[]; voiceMemos?: string[] }[]
+  history: { at: string; text: string; userId: string; attachments?: string[]; voiceMemos?: string[]; supplies?: MissingSupply[] }[]
   createdAt: string
   updatedAt: string
 }
@@ -332,10 +358,24 @@ export interface AppSettings {
   timezone: string
   language: 'en' | 'ar'
   allowNegativeStock: boolean
-  bonusAmount: number
-  penaltyAmount: number
   /** Paths each role may open. Missing means every screen. The built-in admin always has every screen. */
   screenAccess?: Partial<Record<string, string[]>>
+}
+
+export interface SupplyRequest {
+  id: string
+  taskId: string
+  taskTitle: string
+  name: string
+  quantity?: string
+  reportedBy: string
+  reportedAt: string
+  status: 'pending' | 'approved' | 'rejected'
+  assigneeId?: string
+  assignedTaskId?: string
+  decidedBy?: string
+  decidedAt?: string
+  updatedAt: string
 }
 
 export interface AppState {
@@ -357,6 +397,7 @@ export interface AppState {
   advances: SalaryAdvance[]
   serials: SerialUnit[]
   leads: Lead[]
+  supplyRequests: SupplyRequest[]
   alerts: Alert[]
   audit: AuditEntry[]
   settings: AppSettings

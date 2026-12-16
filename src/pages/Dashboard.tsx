@@ -11,7 +11,7 @@ import {
 } from 'recharts'
 import { format, formatDistanceToNow } from 'date-fns'
 import { useApp } from '../store/AppContext'
-import { formatEGP, inProgressOpenedAt, inventoryValue, isLowStock, openDuration, statusLabel, taskAssignees } from '../lib/utils'
+import { formatEGP, inProgressOpenedAt, inventoryValue, isLowStock, openDuration, statusLabel, taskAssignees, taskHasStarted } from '../lib/utils'
 
 export function Dashboard() {
   const { state, currentUser, capability, balanceOf } = useApp()
@@ -26,11 +26,12 @@ export function Dashboard() {
   const myWorker = state.workers.find((w) => w.userId === currentUser?.id)
   const myTasks = state.tasks.filter((t) => {
     if (capability === 'worker')
-      return !!myWorker && taskAssignees(t).includes(myWorker.id) && t.status !== 'done'
+      return !!myWorker && taskAssignees(t).includes(myWorker.id) && t.status !== 'done' && taskHasStarted(t, now)
     return t.status !== 'done'
   })
   const overdue = state.tasks.filter((t) => {
     if (t.status === 'done' || !t.dueDate || new Date(t.dueDate) >= new Date()) return false
+    if (capability === 'worker' && !taskHasStarted(t, now)) return false
     if (capability === 'worker') return !!myWorker && taskAssignees(t).includes(myWorker.id)
     return true
   })

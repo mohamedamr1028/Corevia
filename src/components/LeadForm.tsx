@@ -96,11 +96,19 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
       </div>
       <div>
         <label className="label">Phone</label>
-        <input className="field" style={{ width: '100%' }} required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        <input className="field" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+      </div>
+      <div>
+        <label className="label">Visit type</label>
+        <select className="select" value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value as ServiceKind })}>
+          <option value="battery_change">Battery change</option>
+          <option value="service">Service visit</option>
+          <option value="inspection">Inspection</option>
+        </select>
       </div>
       <div className="full">
         <label className="label">Street</label>
-        <input className="field" style={{ width: '100%' }} required value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} />
+        <input className="field" required value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} />
       </div>
       <div>
         <label className="label">City</label>
@@ -122,20 +130,12 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
         />
       </div>
       <div>
-        <label className="label">Visit type</label>
-        <select className="select" style={{ width: '100%' }} value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value as ServiceKind })}>
-          <option value="battery_change">Battery change</option>
-          <option value="service">Service visit</option>
-          <option value="inspection">Inspection</option>
-        </select>
-      </div>
-      <div>
         <label className="label">Date</label>
-        <input className="field" style={{ width: '100%' }} type="date" required value={form.appointmentDate} onChange={(e) => setForm({ ...form, appointmentDate: e.target.value })} />
+        <input className="field" type="date" required value={form.appointmentDate} onChange={(e) => setForm({ ...form, appointmentDate: e.target.value })} />
       </div>
       <div>
         <label className="label">Time</label>
-        <select className="select" style={{ width: '100%' }} required value={form.appointmentTime} onChange={(e) => setForm({ ...form, appointmentTime: e.target.value })}>
+        <select className="select" required value={form.appointmentTime} onChange={(e) => setForm({ ...form, appointmentTime: e.target.value })}>
           <option value="">Choose a time</option>
           {halfHours.map((slot) => (
             <option key={slot.value} value={slot.value}>{slot.label}</option>
@@ -143,9 +143,9 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
         </select>
       </div>
       {lead && (
-        <div>
+        <div className="full">
           <label className="label">Status</label>
-          <select className="select" style={{ width: '100%' }} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as LeadStatus })}>
+          <select className="select" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as LeadStatus })}>
             <option value="scheduled">Scheduled</option>
             <option value="on_site">On site</option>
             <option value="done">Done</option>

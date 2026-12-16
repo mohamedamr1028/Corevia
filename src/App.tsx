@@ -5,6 +5,7 @@ import { Login } from './pages/Login'
 import { Dashboard } from './pages/Dashboard'
 import { Inventory } from './pages/Inventory'
 import { Tasks } from './pages/Tasks'
+import { Supplies } from './pages/Supplies'
 import { Workers } from './pages/Workers'
 import { Alerts } from './pages/Alerts'
 import { Audit } from './pages/Audit'
@@ -52,6 +53,7 @@ function AppRoutes() {
         <Route index element={<Dashboard />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="tasks" element={<Tasks />} />
+        <Route path="supplies" element={<Supplies />} />
         <Route path="workers" element={<Workers />} />
         <Route path="users" element={<Navigate to="/workers" replace />} />
         <Route path="permissions" element={<Permissions />} />

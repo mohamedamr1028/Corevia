@@ -14,6 +14,7 @@ import {
   QrCode,
   BarChart3,
   CalendarDays,
+  ClipboardList,
   MapPin,
 } from 'lucide-react'
 import { Shield } from 'lucide-react'
@@ -29,6 +30,7 @@ const groups = [
       { to: '/', label: 'dashboard', icon: LayoutDashboard, end: true },
       { to: '/inventory', label: 'inventory', icon: Package },
       { to: '/tasks', label: 'tasks', icon: ListTodo },
+      { to: '/supplies', label: 'supplies', icon: ClipboardList },
       { to: '/alerts', label: 'alerts', icon: Bell },
     ],
   },
@@ -102,6 +104,11 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
               >
                 <item.icon size={18} />
                 <span>{translate(lang, item.label)}</span>
+                {item.to === '/supplies' && state.supplyRequests.filter((request) => request.status === 'pending').length > 0 && (
+                  <span className="soon" style={{ color: '#9ec5ff' }}>
+                    {state.supplyRequests.filter((request) => request.status === 'pending').length}
+                  </span>
+                )}
                 {item.to === '/alerts' && openAlerts > 0 && (
                   <span className="soon" style={{ color: '#9ec5ff' }}>
                     {openAlerts}

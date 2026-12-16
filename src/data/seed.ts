@@ -8,8 +8,6 @@ export const SEED: AppState = {
     timezone: 'Africa/Cairo',
     language: 'en',
     allowNegativeStock: false,
-    bonusAmount: 100,
-    penaltyAmount: 100,
   },
   customRoles: [],
   users: [
@@ -85,6 +83,7 @@ export const SEED: AppState = {
   advances: [],
   serials: [],
   leads: [],
+  supplyRequests: [],
   alerts: [],
   audit: [],
 }

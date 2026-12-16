@@ -544,6 +544,17 @@ table.data tr:hover td {
   grid-column: 1 / -1;
 }
 
+.form-grid > * {
+  min-width: 0;
+}
+
+.form-grid .field,
+.form-grid .select,
+.form-grid .textarea {
+  width: 100%;
+  max-width: 100%;
+}
+
 .label {
   display: block;
   font-size: 0.78rem;

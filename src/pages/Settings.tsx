@@ -61,30 +61,6 @@ export function Settings() {
               <option value="ar">Arabic (UI ready in later phase)</option>
             </select>
           </div>
-          <div>
-            <label className="label">Bonus for finishing before the due time</label>
-            <input
-              className="field"
-              style={{ width: '100%' }}
-              type="number"
-              min={0}
-              disabled={!isAdmin}
-              value={form.bonusAmount}
-              onChange={(e) => setForm({ ...form, bonusAmount: Number(e.target.value) })}
-            />
-          </div>
-          <div>
-            <label className="label">Penalty when the due time has passed</label>
-            <input
-              className="field"
-              style={{ width: '100%' }}
-              type="number"
-              min={0}
-              disabled={!isAdmin}
-              value={form.penaltyAmount}
-              onChange={(e) => setForm({ ...form, penaltyAmount: Number(e.target.value) })}
-            />
-          </div>
           <div className="full">
             <label className="label">Negative stock policy</label>
             <select

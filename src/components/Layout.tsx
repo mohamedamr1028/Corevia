@@ -19,6 +19,10 @@ const titles: Record<string, { title: string; subtitle: string }> = {
     title: 'Task management',
     subtitle: 'Assign, track, and complete production & general work',
   },
+  '/supplies': {
+    title: 'Missing supplies',
+    subtitle: 'Approve a missing item and assign it. It becomes that person’s task.',
+  },
   '/workers': {
     title: 'Workers',
     subtitle: 'One record for login, role, team, and monthly salary',
@@ -80,7 +84,7 @@ const titles: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Stock, tasks, production, purchasing, and unpaid invoices together',
   },
   '/leads': {
-    title: 'Service leads',
+    title: 'Leads',
     subtitle: 'Battery changes and service visits, with the address and appointment',
   },
   '/calendar': {

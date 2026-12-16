@@ -5,7 +5,7 @@ import { Modal } from '../components/Modal'
 import { RecipeTable } from '../components/RecipeTable'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
-import { isWeeklyArchived, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt } from '../lib/utils'
+import { canMoveTask, isWeeklyArchived, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
 import type { Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
 
 const columns: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'done']
@@ -30,6 +30,46 @@ function toLocalInput(iso?: string) {
   if (Number.isNaN(date.getTime())) return ''
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+const halfHours = Array.from({ length: 48 }, (_, index) => {
+  const hour = Math.floor(index / 2)
+  const minute = index % 2 === 0 ? 0 : 30
+  return {
+    value: `${String(hour).padStart(2, '0')}:${minute === 0 ? '00' : '30'}`,
+    label: format(new Date(2000, 0, 1, hour, minute), 'h:mm a'),
+  }
+})
+
+function snapClock(time: string) {
+  const [hourText, minuteText] = time.split(':')
+  const hour = Number(hourText)
+  const minute = Number(minuteText)
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return ''
+  const date = new Date(2000, 0, 1, hour, minute, 0, 0)
+  if (minute !== 0 && minute !== 30) {
+    if (minute < 15) date.setMinutes(0)
+    else if (minute < 45) date.setMinutes(30)
+    else date.setHours(date.getHours() + 1, 0, 0, 0)
+  }
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+function splitDue(value?: string) {
+  if (!value) return { date: '', time: '' }
+  const [date, time = ''] = value.split('T')
+  return { date, time: time ? snapClock(time.slice(0, 5)) : '' }
+}
+
+function amountValue(lines: { workerId: string; amount: number }[] | undefined, workerId: string) {
+  const amount = personAmount(lines, workerId)
+  return amount > 0 ? String(amount) : ''
+}
+
+function setAmount(lines: { workerId: string; amount: number }[] | undefined, workerId: string, raw: string) {
+  const amount = Number(raw)
+  const rest = (lines ?? []).filter((line) => line.workerId !== workerId)
+  return amount > 0 ? [...rest, { workerId, amount }] : rest
 }
 
 function readImage(file: File, onDone: (dataUrl: string) => void) {
@@ -82,7 +122,13 @@ const emptyForm = {
   assigneeIds: [] as string[],
   activity: 'general' as TaskActivity,
   relatedItemId: '',
+  startDate: '',
+  startTime: '',
   dueDate: '',
+  dueTime: '',
+  managerId: '',
+  bonuses: [] as { workerId: string; amount: number }[],
+  penalties: [] as { workerId: string; amount: number }[],
   followUps: [] as TaskFollowUp[],
   templateId: '',
   recipeId: '',
@@ -98,7 +144,6 @@ export function Tasks() {
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
   const [typeFilter, setTypeFilter] = useState<'all' | TaskType>('all')
   const workerView = capability === 'worker'
-  const [mineOnly, setMineOnly] = useState(workerView)
   const [modal, setModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [fixedModal, setFixedModal] = useState(false)
@@ -116,7 +161,10 @@ export function Tasks() {
   const [moveNote, setMoveNote] = useState('')
   const [movePhotos, setMovePhotos] = useState<string[]>([])
   const [moveVoices, setMoveVoices] = useState<string[]>([])
+  const [moveSupplies, setMoveSupplies] = useState<{ name: string; quantity: string }[]>([])
+  const [supplyDraft, setSupplyDraft] = useState({ name: '', quantity: '' })
   const [form, setForm] = useState(emptyForm)
+  const [now, setNow] = useState(() => Date.now())
   const recorder = useRef<MediaRecorder | null>(null)
   const [recording, setRecording] = useState<'task' | 'move' | null>(null)
 
@@ -131,25 +179,29 @@ export function Tasks() {
   }, [raiseOverduePenalties, archiveWeeklyDoneTasks])
 
   useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
     setMoveStatus(null)
     setMoveNote('')
     setMovePhotos([])
     setMoveVoices([])
+    setMoveSupplies([])
+    setSupplyDraft({ name: '', quantity: '' })
   }, [detail?.id])
 
   const tasks = useMemo(() => {
     return state.tasks.filter((task) => {
       const archived = isWeeklyArchived(task)
       if (view === 'archive' ? !archived : archived) return false
+      if (capability === 'worker' && !taskHasStarted(task, now)) return false
       if (typeFilter !== 'all' && task.type !== typeFilter) return false
-      if (workerView || mineOnly) {
-        const ids = taskAssignees(task)
-        if (capability === 'worker') return !!myWorker && ids.includes(myWorker.id)
-        return (!!myWorker && ids.includes(myWorker.id)) || task.creatorId === currentUser?.id
-      }
+      if (workerView) return !!myWorker && taskAssignees(task).includes(myWorker.id)
       return true
     })
-  }, [state.tasks, typeFilter, mineOnly, workerView, currentUser, capability, myWorker, view])
+  }, [state.tasks, typeFilter, workerView, capability, myWorker, view, now])
 
   function names(ids: string[]) {
     if (!ids.length) return t('unassigned')
@@ -211,13 +263,17 @@ export function Tasks() {
       assigneeIds: form.assigneeIds,
       activity: form.activity,
       relatedItemId: form.relatedItemId || undefined,
-      dueDate: form.dueDate ? new Date(form.dueDate).toISOString() : undefined,
+      startDate: form.startDate ? new Date(`${form.startDate}T${form.startTime || '00:00'}`).toISOString() : undefined,
+      dueDate: form.dueDate && form.dueTime ? new Date(`${form.dueDate}T${form.dueTime}`).toISOString() : undefined,
+      managerId: form.managerId || undefined,
+      bonuses: form.bonuses,
+      penalties: form.penalties,
       followUps: form.followUps
         .filter((step) => step.title.trim())
         .map((step) => ({
           ...step,
           description: step.description ?? '',
-          dueDate: step.dueDate ? new Date(step.dueDate).toISOString() : undefined,
+          dueDate: step.dueDate?.includes('T') ? new Date(step.dueDate).toISOString() : undefined,
         })),
       templateId: form.templateId || undefined,
       recipeId: form.recipeId || undefined,
@@ -245,7 +301,14 @@ export function Tasks() {
       assigneeIds: taskAssignees(task),
       activity: task.activity ?? 'general',
       relatedItemId: task.relatedItemId ?? '',
-      dueDate: toLocalInput(task.dueDate),
+      ...(() => {
+        const start = splitDue(toLocalInput(task.startDate))
+        const due = splitDue(toLocalInput(task.dueDate))
+        return { startDate: start.date, startTime: start.time, dueDate: due.date, dueTime: due.time }
+      })(),
+      managerId: task.managerId ?? '',
+      bonuses: task.bonuses ?? [],
+      penalties: task.penalties ?? [],
       followUps: (task.followUps ?? []).map((step) => ({ ...step, dueDate: toLocalInput(step.dueDate) })),
       templateId: task.templateId ?? '',
       recipeId: task.recipeId ?? '',
@@ -280,12 +343,16 @@ export function Tasks() {
   }
 
   function toggleAssignee(id: string) {
-    setForm((current) => ({
-      ...current,
-      assigneeIds: current.assigneeIds.includes(id)
+    setForm((current) => {
+      const assigneeIds = current.assigneeIds.includes(id)
         ? current.assigneeIds.filter((item) => item !== id)
-        : [...current.assigneeIds, id],
-    }))
+        : [...current.assigneeIds, id]
+      return {
+        ...current,
+        assigneeIds,
+        managerId: assigneeIds.length > 1 && assigneeIds.includes(current.managerId) ? current.managerId : '',
+      }
+    })
   }
 
   const liveDetail = detail ? state.tasks.find((task) => task.id === detail.id) ?? detail : null
@@ -343,14 +410,8 @@ export function Tasks() {
         <select className="select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}>
           <option value="all">{t('allTypes')}</option>
           <option value="production">{t('production')}</option>
-          <option value="inventory">{t('inventoryType')}</option>
           <option value="general">{t('general')}</option>
         </select>
-        {!workerView && (
-          <button className={`btn btn-sm ${mineOnly ? 'btn-accent' : 'btn-ghost'}`} onClick={() => setMineOnly((v) => !v)}>
-            {t('myTasks')}
-          </button>
-        )}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className={`btn btn-sm ${view === 'board' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setView('board')}>
             <LayoutGrid size={15} /> {t('board')}
@@ -427,7 +488,12 @@ export function Tasks() {
                     </div>
                     <div className="muted" style={{ fontSize: '0.78rem', marginTop: 8 }}>
                       {names(taskAssignees(task))}
+                      {task.managerId ? ` · ${t('manager')} ${state.workers.find((worker) => worker.id === task.managerId)?.name ?? ''}` : ''}
+                      {task.startDate && !taskHasStarted(task, now) ? ` · ${t('starts')} ${format(new Date(task.startDate), 'dd MMM HH:mm')}` : ''}
                       {task.dueDate ? ` · ${t('due')} ${format(new Date(task.dueDate), 'dd MMM HH:mm')}` : ''}
+                      {task.status === 'blocked' && !!task.missingSupplies?.length && (
+                        <div>{t('missingSupplies')}: {task.missingSupplies.map((item) => item.quantity ? `${item.name} × ${item.quantity}` : item.name).join(', ')}</div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -445,6 +511,7 @@ export function Tasks() {
                   <th>{t('activity')}</th>
                   <th>{t('assignees')}</th>
                   <th>{t('status')}</th>
+                  <th>{t('startDate')}</th>
                   <th>{t('dueDateTime')}</th>
                 </tr>
               </thead>
@@ -456,6 +523,7 @@ export function Tasks() {
                     <td>{task.activity ?? 'general'}</td>
                     <td>{names(taskAssignees(task))}</td>
                     <td>{statusLabel(task.status)}</td>
+                    <td>{task.startDate ? format(new Date(task.startDate), 'dd MMM yyyy HH:mm') : '—'}</td>
                     <td>{task.dueDate ? format(new Date(task.dueDate), 'dd MMM yyyy HH:mm') : '—'}</td>
                   </tr>
                 ))}
@@ -526,13 +594,13 @@ export function Tasks() {
           </div>
           <div className="full">
             <label className="label">{t('description')}</label>
-            <textarea className="textarea" required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <textarea className="textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div>
             <label className="label">{t('type')}</label>
             <select className="select" style={{ width: '100%' }} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as TaskType })}>
               <option value="production">{t('production')}</option>
-              <option value="inventory">{t('inventoryType')}</option>
+              {form.type === 'inventory' && <option value="inventory">{t('inventoryType')}</option>}
               <option value="general">{t('general')}</option>
             </select>
           </div>
@@ -545,8 +613,30 @@ export function Tasks() {
             </select>
           </div>
           <div>
+            <label className="label">{t('startDate')}</label>
+            <input className="field" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">{t('startTime')}</label>
+            <select className="select" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })}>
+              <option value="">{t('none')}</option>
+              {halfHours.map((slot) => (
+                <option key={slot.value} value={slot.value}>{slot.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
             <label className="label">{t('dueDateTime')}</label>
-            <input className="field" style={{ width: '100%' }} type="datetime-local" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
+            <input className="field" type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">{t('dueTime')}</label>
+            <select className="select" value={form.dueTime} onChange={(e) => setForm({ ...form, dueTime: e.target.value })}>
+              <option value="">{t('none')}</option>
+              {halfHours.map((slot) => (
+                <option key={slot.value} value={slot.value}>{slot.label}</option>
+              ))}
+            </select>
           </div>
           <div className="full">
             <label className="label">Recipe</label>
@@ -586,13 +676,51 @@ export function Tasks() {
               ))}
             </div>
           </div>
+          {form.assigneeIds.length > 1 && (
+            <div className="full">
+              <label className="label">{t('manager')}</label>
+              <p className="muted" style={{ marginTop: 0 }}>{t('managerHint')}</p>
+              <select className="select" value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}>
+                <option value="">{t('noManager')}</option>
+                {form.assigneeIds.map((id) => (
+                  <option key={id} value={id}>{state.workers.find((worker) => worker.id === id)?.name ?? id}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {form.assigneeIds.length > 0 && (
+            <div className="full">
+              <label className="label">{t('reward')}</label>
+              {form.assigneeIds.map((id) => (
+                <div key={id} className="form-grid" style={{ marginBottom: 8 }}>
+                  <strong style={{ gridColumn: '1 / -1' }}>{state.workers.find((worker) => worker.id === id)?.name ?? id}</strong>
+                  <input
+                    className="field"
+                    type="number"
+                    min={0}
+                    placeholder={t('bonus')}
+                    value={amountValue(form.bonuses, id)}
+                    onChange={(e) => setForm({ ...form, bonuses: setAmount(form.bonuses, id, e.target.value) })}
+                  />
+                  <input
+                    className="field"
+                    type="number"
+                    min={0}
+                    placeholder={t('penalty')}
+                    value={amountValue(form.penalties, id)}
+                    onChange={(e) => setForm({ ...form, penalties: setAmount(form.penalties, id, e.target.value) })}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
           <div className="full">
             <label className="label">{t('followUps')}</label>
-            <p className="muted" style={{ marginTop: 0 }}>{t('chainHint')}</p>
             {form.followUps.map((step, index) => (
               <div key={index} className="form-grid" style={{ marginBottom: 8 }}>
                 <input
                   className="field"
+                  style={{ gridColumn: '1 / -1' }}
                   placeholder={t('stepTitle')}
                   value={step.title}
                   onChange={(e) => {
@@ -601,16 +729,34 @@ export function Tasks() {
                     setForm({ ...form, followUps })
                   }}
                 />
-                <input
-                  className="field"
-                  type="datetime-local"
-                  value={step.dueDate ?? ''}
-                  onChange={(e) => {
-                    const followUps = [...form.followUps]
-                    followUps[index] = { ...step, dueDate: e.target.value }
-                    setForm({ ...form, followUps })
-                  }}
-                />
+                <div className="form-grid" style={{ gridColumn: '1 / -1' }}>
+                  <input
+                    className="field"
+                    type="date"
+                    value={splitDue(step.dueDate).date}
+                    onChange={(e) => {
+                      const followUps = [...form.followUps]
+                      const time = splitDue(step.dueDate).time
+                      followUps[index] = { ...step, dueDate: e.target.value && time ? `${e.target.value}T${time}` : e.target.value }
+                      setForm({ ...form, followUps })
+                    }}
+                  />
+                  <select
+                    className="select"
+                    value={splitDue(step.dueDate).time}
+                    onChange={(e) => {
+                      const followUps = [...form.followUps]
+                      const date = splitDue(step.dueDate).date
+                      followUps[index] = { ...step, dueDate: date && e.target.value ? `${date}T${e.target.value}` : date }
+                      setForm({ ...form, followUps })
+                    }}
+                  >
+                    <option value="">{t('dueTime')}</option>
+                    {halfHours.map((slot) => (
+                      <option key={slot.value} value={slot.value}>{slot.label}</option>
+                    ))}
+                  </select>
+                </div>
                 <textarea
                   className="textarea"
                   style={{ gridColumn: '1 / -1' }}
@@ -691,7 +837,11 @@ export function Tasks() {
                           const assigneeIds = step.assigneeIds.includes(worker.id)
                             ? step.assigneeIds.filter((id) => id !== worker.id)
                             : [...step.assigneeIds, worker.id]
-                          followUps[index] = { ...step, assigneeIds }
+                          followUps[index] = {
+                            ...step,
+                            assigneeIds,
+                            managerId: assigneeIds.length > 1 && step.managerId && assigneeIds.includes(step.managerId) ? step.managerId : undefined,
+                          }
                           setForm({ ...form, followUps })
                         }}
                       />{' '}
@@ -699,6 +849,56 @@ export function Tasks() {
                     </label>
                   ))}
                 </div>
+                {step.assigneeIds.length > 1 && (
+                  <select
+                    className="select"
+                    style={{ gridColumn: '1 / -1' }}
+                    value={step.managerId ?? ''}
+                    onChange={(e) => {
+                      const followUps = [...form.followUps]
+                      followUps[index] = { ...step, managerId: e.target.value || undefined }
+                      setForm({ ...form, followUps })
+                    }}
+                  >
+                    <option value="">{t('noManager')}</option>
+                    {step.assigneeIds.map((id) => (
+                      <option key={id} value={id}>{workers.find((worker) => worker.id === id)?.name ?? id}</option>
+                    ))}
+                  </select>
+                )}
+                {step.assigneeIds.length > 0 && (
+                  <div className="stack" style={{ gridColumn: '1 / -1' }}>
+                    {step.assigneeIds.map((id) => (
+                      <div key={id} className="form-grid">
+                        <strong style={{ gridColumn: '1 / -1' }}>{workers.find((worker) => worker.id === id)?.name ?? id}</strong>
+                        <input
+                          className="field"
+                          type="number"
+                          min={0}
+                          placeholder={t('bonus')}
+                          value={amountValue(step.bonuses, id)}
+                          onChange={(e) => {
+                            const followUps = [...form.followUps]
+                            followUps[index] = { ...step, bonuses: setAmount(step.bonuses, id, e.target.value) }
+                            setForm({ ...form, followUps })
+                          }}
+                        />
+                        <input
+                          className="field"
+                          type="number"
+                          min={0}
+                          placeholder={t('penalty')}
+                          value={amountValue(step.penalties, id)}
+                          onChange={(e) => {
+                            const followUps = [...form.followUps]
+                            followUps[index] = { ...step, penalties: setAmount(step.penalties, id, e.target.value) }
+                            setForm({ ...form, followUps })
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             <button
@@ -785,26 +985,44 @@ export function Tasks() {
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(liveDetail)}>{t('editTask')}</button>
               </div>
             )}
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{liveDetail.description}</p>
+            {liveDetail.description.trim() && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{liveDetail.description}</p>}
             <div className="chips">
               <span className="chip">{liveDetail.type}</span>
               <span className="chip">{liveDetail.activity ?? 'general'}</span>
               <span className="chip">{names(taskAssignees(liveDetail))}</span>
+              {liveDetail.managerId && taskAssignees(liveDetail).length > 1 && (
+                <span className="chip">{t('manager')} · {state.workers.find((worker) => worker.id === liveDetail.managerId)?.name}</span>
+              )}
               {liveDetail.reward && (
                 <span className="chip">
                   {liveDetail.reward.kind} · {rewardLabel(liveDetail)} · {state.settings.currency} {liveDetail.reward.amount}
                 </span>
               )}
+              {liveDetail.startDate && !taskHasStarted(liveDetail, now) && (
+                <span className="chip">{t('starts')} {format(new Date(liveDetail.startDate), 'dd MMM yyyy HH:mm')}</span>
+              )}
               {liveDetail.dueDate && <span className="chip">{format(new Date(liveDetail.dueDate), 'dd MMM yyyy HH:mm')}</span>}
               {isWeeklyArchived(liveDetail) && <span className="chip">{t('archivedOn')}</span>}
             </div>
             {isWeeklyArchived(liveDetail) && <p className="muted" style={{ margin: 0 }}>{t('putBack')}</p>}
+            {liveDetail.status === 'blocked' && !!liveDetail.missingSupplies?.length && (
+              <div>
+                <strong>{t('missingSupplies')}</strong>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                  {liveDetail.missingSupplies.map((item, index) => (
+                    <li key={index}>{item.quantity ? `${item.name} × ${item.quantity}` : item.name}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {liveDetail.reward && rewardDecisions(liveDetail).length > 0 && (
               <div className="stack">
                 {rewardDecisions(liveDetail).map((decision) => (
                   <div key={decision.workerId} className="toolbar">
                     <span>{state.workers.find((worker) => worker.id === decision.workerId)?.name ?? decision.workerId}</span>
-                    <span className="chip">{liveDetail.reward!.kind} · {decision.status}</span>
+                    <span className="chip">
+                      {liveDetail.reward!.kind} · {state.settings.currency} {decision.amount ?? liveDetail.reward!.amount} · {decision.status}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -815,7 +1033,7 @@ export function Tasks() {
                   <img src={src} alt="" style={{ width: 160, height: 120, objectFit: 'cover', borderRadius: 12 }} />
                 </button>
               ))}
-              {capability !== 'viewer' && (
+              {canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
                 <PhotoPick
                   label={t('addPhoto')}
                   onFiles={(files) => {
@@ -865,6 +1083,7 @@ export function Tasks() {
                 {children.map((child) => child.title).join(' → ')}
               </div>
             )}
+            {canMoveTask(liveDetail, currentUser?.id, state.workers, capability) ? (
             <div className="toolbar">
               {columns.map((status) => (
                 <button
@@ -880,6 +1099,8 @@ export function Tasks() {
                     setMoveNote('')
                     setMovePhotos([])
                     setMoveVoices([])
+                    setMoveSupplies([])
+                    setSupplyDraft({ name: '', quantity: '' })
                     setStatusNote('')
                   }}
                 >
@@ -887,10 +1108,58 @@ export function Tasks() {
                 </button>
               ))}
             </div>
-            {moveStatus && (
+            ) : liveDetail.managerId && taskAssignees(liveDetail).length > 1 ? (
+              <p className="muted" style={{ margin: 0 }}>{t('managerOnly')}</p>
+            ) : null}
+            {moveStatus && canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
               <div className="stack">
                 <label className="label">{t('moveComment')} · {statusLabel(moveStatus)}</label>
                 <textarea className="textarea" value={moveNote} onChange={(e) => setMoveNote(e.target.value)} placeholder={t('moveComment')} />
+                {moveStatus === 'blocked' && (
+                  <div className="stack">
+                    <label className="label">{t('missingSupplies')}</label>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <input
+                        className="field"
+                        style={{ flex: '1 1 160px' }}
+                        placeholder={t('supplyName')}
+                        value={supplyDraft.name}
+                        onChange={(e) => setSupplyDraft({ ...supplyDraft, name: e.target.value })}
+                      />
+                      <input
+                        className="field"
+                        style={{ width: 120 }}
+                        placeholder={t('supplyQty')}
+                        value={supplyDraft.quantity}
+                        onChange={(e) => setSupplyDraft({ ...supplyDraft, quantity: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          const name = supplyDraft.name.trim()
+                          if (!name) return
+                          setMoveSupplies((current) => [...current, { name, quantity: supplyDraft.quantity.trim() }])
+                          setSupplyDraft({ name: '', quantity: '' })
+                        }}
+                      >
+                        {t('addSupply')}
+                      </button>
+                    </div>
+                    {moveSupplies.length > 0 && (
+                      <div className="stack">
+                        {moveSupplies.map((item, index) => (
+                          <div key={`${item.name}-${index}`} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <span>{item.quantity ? `${item.name} × ${item.quantity}` : item.name}</span>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMoveSupplies(moveSupplies.filter((_, itemIndex) => itemIndex !== index))}>
+                              {t('remove')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <PhotoPick
                     label={t('addPhotos')}
@@ -943,6 +1212,8 @@ export function Tasks() {
                         setRecording(null)
                       }
                       setMoveStatus(null)
+                      setMoveSupplies([])
+                      setSupplyDraft({ name: '', quantity: '' })
                     }}
                   >
                     {t('cancel')}
@@ -952,9 +1223,14 @@ export function Tasks() {
                     className="btn btn-primary btn-sm"
                     disabled={recording === 'move'}
                     onClick={() => {
+                      const typed = supplyDraft.name.trim()
+                      const supplies = moveStatus === 'blocked'
+                        ? [...moveSupplies, ...(typed ? [{ name: typed, quantity: supplyDraft.quantity.trim() }] : [])]
+                        : []
                       const message = updateTaskStatus(liveDetail.id, moveStatus, moveNote, {
                         attachments: movePhotos,
                         voiceMemos: moveVoices,
+                        supplies,
                       })
                       setStatusNote(message ?? '')
                       if (!message) {
@@ -962,6 +1238,8 @@ export function Tasks() {
                         setMoveNote('')
                         setMovePhotos([])
                         setMoveVoices([])
+                        setMoveSupplies([])
+                        setSupplyDraft({ name: '', quantity: '' })
                       }
                     }}
                   >
@@ -979,6 +1257,13 @@ export function Tasks() {
                     <div className="timeline-dot" />
                     <div>
                       <div>{historyText(entry.text)}</div>
+                      {!!entry.supplies?.length && (
+                        <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                          {entry.supplies.map((item, supplyIndex) => (
+                            <li key={supplyIndex}>{item.quantity ? `${item.name} × ${item.quantity}` : item.name}</li>
+                          ))}
+                        </ul>
+                      )}
                       {!!entry.attachments?.length && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                           {entry.attachments.map((src, photoIndex) => (

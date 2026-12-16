@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { SEED } from '../data/seed'
 import { mergeLiveState } from '../lib/sync'
-import { archiveWeeklyDone, getBalance, openReward, recipeShortages, rewardDecisions, taskAssignees, uid, workerPayrollAdjustments } from '../lib/utils'
+import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, uid, workerPayrollAdjustments } from '../lib/utils'
 import { actsAs, canEditVisits } from '../lib/permissions'
 import type {
   Alert,
@@ -31,6 +31,7 @@ import type {
   Invoice,
   PayrollRun,
   SerialUnit,
+  SupplyRequest,
   Lead,
   LeadStatus,
   User,
@@ -56,11 +57,15 @@ type TaskInput = {
   type: TaskType
   assigneeIds: string[]
   activity: TaskActivity
+  startDate?: string
   dueDate?: string
   relatedItemId?: string
   followUps: TaskFollowUp[]
   templateId?: string
   recipeId?: string
+  managerId?: string
+  bonuses?: { workerId: string; amount: number }[]
+  penalties?: { workerId: string; amount: number }[]
   attachments?: string[]
   voiceMemos?: string[]
 } & MediaNote
@@ -80,8 +85,9 @@ type AppContextValue = {
     taskId: string,
     status: TaskStatus,
     note?: string,
-    media?: { attachments?: string[]; voiceMemos?: string[] },
+    media?: { attachments?: string[]; voiceMemos?: string[]; supplies?: { name: string; quantity?: string }[] },
   ) => string | null
+  decideSupply: (requestId: string, status: 'approved' | 'rejected', workerId?: string) => string | null
   addTaskAttachment: (taskId: string, dataUrl: string) => void
   raiseOverduePenalties: () => void
   archiveWeeklyDoneTasks: () => void
@@ -219,6 +225,7 @@ function hydrate(parsed: AppState): AppState {
     advances: parsed.advances ?? [],
     serials: parsed.serials ?? [],
     leads: parsed.leads ?? [],
+    supplyRequests: parsed.supplyRequests ?? [],
     alerts: parsed.alerts ?? [],
     audit: parsed.audit ?? [],
     currentUserId: null,
@@ -547,11 +554,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
           type: input.type,
           status: 'todo',
           assigneeIds: input.assigneeIds,
+          managerId: keptManager(input.assigneeIds, input.managerId),
+          bonuses: keptAmounts(input.assigneeIds, input.bonuses),
+          penalties: keptAmounts(input.assigneeIds, input.penalties),
           activity: input.activity,
           creatorId: currentUser.id,
+          startDate: input.startDate,
           dueDate: input.dueDate,
           relatedItemId: input.activity === 'inventory' ? input.relatedItemId : undefined,
-          followUps: input.followUps,
+          followUps: input.followUps.map((step) => ({
+            ...step,
+            managerId: keptManager(step.assigneeIds, step.managerId),
+            bonuses: keptAmounts(step.assigneeIds, step.bonuses),
+            penalties: keptAmounts(step.assigneeIds, step.penalties),
+          })),
           templateId: input.templateId,
           recipeId: input.recipeId,
           attachments: input.attachments?.length ? input.attachments : input.imageDataUrl ? [input.imageDataUrl] : [],
@@ -598,10 +614,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     description: input.description.trim(),
                     type: input.type,
                     assigneeIds: input.assigneeIds,
+                    managerId: keptManager(input.assigneeIds, input.managerId),
+                    bonuses: keptAmounts(input.assigneeIds, input.bonuses),
+                    penalties: keptAmounts(input.assigneeIds, input.penalties),
                     activity: input.activity,
+                    startDate: input.startDate,
                     dueDate: input.dueDate,
                     relatedItemId: input.activity === 'inventory' ? input.relatedItemId : undefined,
-                    followUps: input.followUps,
+                    followUps: input.followUps.map((step) => ({
+                      ...step,
+                      managerId: keptManager(step.assigneeIds, step.managerId),
+                      bonuses: keptAmounts(step.assigneeIds, step.bonuses),
+                      penalties: keptAmounts(step.assigneeIds, step.penalties),
+                    })),
                     templateId: input.templateId,
                     recipeId: input.recipeId,
                     attachments,
@@ -652,10 +677,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!currentUser) return 'Not signed in'
       const current = state.tasks.find((t) => t.id === taskId)
       if (!current) return null
-      const assigned = taskAssignees(current)
-      if (cap === 'worker' && assigned.length) {
+      if (!canMoveTask(current, currentUser.id, state.workers, cap)) {
+        const assigned = taskAssignees(current)
         const mine = state.workers.some((w) => assigned.includes(w.id) && w.userId === currentUser.id)
-        if (!mine) return 'This task is not assigned to you'
+        if (cap === 'worker' && assigned.length && !mine) return 'This task is not assigned to you'
+        if (current.managerId && assigned.length > 1) return 'Only the manager can move this task'
+        return 'You cannot move this task'
       }
       const followUps = current.followUps ?? []
       const [next, ...rest] = followUps
@@ -695,13 +722,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setState((s) => {
         const current = s.tasks.find((t) => t.id === taskId)
         if (!current) return s
-        const assigned = taskAssignees(current)
-        if (cap === 'worker' && assigned.length) {
-          const mine = s.workers.some(
-            (w) => assigned.includes(w.id) && w.userId === currentUser.id,
-          )
-          if (!mine) return s
-        }
+        if (!canMoveTask(current, currentUser.id, s.workers, cap)) return s
         const followUps = current.followUps ?? []
         const chain = [
           { title: current.title, recipeId: current.recipeId },
@@ -739,6 +760,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
             type: next.type ?? current.type,
             status: 'todo',
             assigneeIds: next.assigneeIds,
+            managerId: keptManager(next.assigneeIds, next.managerId),
+            bonuses: keptAmounts(next.assigneeIds, next.bonuses),
+            penalties: keptAmounts(next.assigneeIds, next.penalties),
             activity: next.activity,
             dueDate: next.dueDate,
             recipeId: next.recipeId,
@@ -764,12 +788,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           let reward = t.reward
           if (!reward && t.dueDate && status === 'done' && current.status !== 'done') {
             const early = completedAt.getTime() < new Date(t.dueDate).getTime()
-            reward = openReward(
-              t,
-              early ? 'bonus' : 'penalty',
-              early ? s.settings.bonusAmount : s.settings.penaltyAmount,
-              completedAt.toISOString(),
-            )
+            reward = rewardFromPlan(t, early ? 'bonus' : 'penalty', completedAt.toISOString()) ?? undefined
           }
           const consumeChain = status === 'done' && current.status !== 'done' && followUps.length > 0
           const becomingDone = status === 'done' && current.status !== 'done'
@@ -780,9 +799,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const cleanNote = note?.trim()
           const attachments = media?.attachments?.filter(Boolean) ?? []
           const voiceMemos = media?.voiceMemos?.filter(Boolean) ?? []
+          const supplies = status === 'blocked'
+            ? (media?.supplies ?? [])
+                .map((item) => ({ name: item.name.trim(), quantity: item.quantity?.trim() || undefined }))
+                .filter((item) => item.name)
+            : []
           return {
             ...t,
             status,
+            missingSupplies: status === 'blocked' ? supplies : undefined,
             completedAt: becomingDone ? completedAt.toISOString() : leavingDone ? undefined : t.completedAt,
             archivedAt: leavingDone ? undefined : t.archivedAt,
             reward,
@@ -797,6 +822,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 userId: currentUser.id,
                 attachments: attachments.length ? attachments : undefined,
                 voiceMemos: voiceMemos.length ? voiceMemos : undefined,
+                supplies: supplies.length ? supplies : undefined,
               },
             ],
           }
@@ -805,12 +831,100 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const productionOrders = s.productionOrders.map((order) =>
           status === 'done' && order.taskId === taskId ? { ...order, status: 'done' as const } : order,
         )
+        const reported = tasks.find((task) => task.id === taskId)
+        const incoming: SupplyRequest[] = status === 'blocked'
+          ? (reported?.missingSupplies ?? []).flatMap((item) => {
+              const duplicate = (s.supplyRequests ?? []).some(
+                (request) =>
+                  request.status === 'pending' &&
+                  request.taskId === taskId &&
+                  request.name.toLowerCase() === item.name.toLowerCase() &&
+                  (request.quantity ?? '') === (item.quantity ?? ''),
+              )
+              if (duplicate) return []
+              const at = completedAt.toISOString()
+              return [{
+                id: uid('sup'),
+                taskId,
+                taskTitle: reported?.title ?? '',
+                name: item.name,
+                quantity: item.quantity,
+                reportedBy: currentUser.id,
+                reportedAt: at,
+                status: 'pending' as const,
+                updatedAt: at,
+              }]
+            })
+          : []
         return pushAudit(
-          { ...s, tasks, productionOrders },
+          { ...s, tasks, productionOrders, supplyRequests: [...incoming, ...(s.supplyRequests ?? [])] },
           currentUser.id,
           'TASK_STATUS',
           'tasks',
           `Updated task ${taskId} → ${status}`,
+        )
+      })
+      return null
+    },
+
+    decideSupply(requestId, decision, workerId) {
+      if (!currentUser || cap !== 'admin') return 'Only an admin can decide a supply'
+      const request = state.supplyRequests.find((item) => item.id === requestId)
+      if (!request || request.status !== 'pending') return 'This supply is already decided'
+      const worker = state.workers.find((item) => item.id === workerId && item.active)
+      if (decision === 'approved' && !worker) return 'Choose who will handle this supply'
+      setState((s) => {
+        const current = s.supplyRequests.find((item) => item.id === requestId)
+        if (!current || current.status !== 'pending') return s
+        const at = new Date().toISOString()
+        let tasks = s.tasks
+        let assignedTaskId: string | undefined
+        if (decision === 'approved' && worker) {
+          assignedTaskId = uid('task')
+          const title = current.quantity ? `Supply: ${current.name} × ${current.quantity}` : `Supply: ${current.name}`
+          tasks = [
+            {
+              id: assignedTaskId,
+              title,
+              description: `Missing from “${current.taskTitle}”.`,
+              type: 'general',
+              status: 'todo',
+              assigneeIds: [worker.id],
+              activity: 'general',
+              creatorId: currentUser.id,
+              comments: [],
+              history: [
+                {
+                  at,
+                  text: `Opened from missing supply on “${current.taskTitle}”`,
+                  userId: currentUser.id,
+                },
+              ],
+              createdAt: at,
+              updatedAt: at,
+            },
+            ...tasks,
+          ]
+        }
+        const supplyRequests = s.supplyRequests.map((item) =>
+          item.id === requestId
+            ? {
+                ...item,
+                status: decision,
+                assigneeId: worker?.id,
+                assignedTaskId,
+                decidedBy: currentUser.id,
+                decidedAt: at,
+                updatedAt: at,
+              }
+            : item,
+        )
+        return pushAudit(
+          { ...s, tasks, supplyRequests },
+          currentUser.id,
+          decision === 'approved' ? 'SUPPLY_APPROVE' : 'SUPPLY_REJECT',
+          'supplies',
+          `${decision === 'approved' ? 'Assigned' : 'Rejected'} ${current.name} from “${current.taskTitle}”`,
         )
       })
       return null
@@ -821,11 +935,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setState((s) => {
         const task = s.tasks.find((item) => item.id === taskId)
         if (!task) return s
-        if (cap === 'worker') {
-          const assigned = taskAssignees(task)
-          const mine = s.workers.some((worker) => assigned.includes(worker.id) && worker.userId === currentUser.id)
-          if (!mine) return s
-        }
+        if (!canMoveTask(task, currentUser.id, s.workers, cap)) return s
         const existing = task.attachments?.length ? task.attachments : task.imageDataUrl ? [task.imageDataUrl] : []
         const attachments = [...existing, dataUrl]
         const at = new Date().toISOString()
@@ -852,11 +962,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let changed = false
         const tasks = s.tasks.map((task) => {
           if (task.reward || task.status === 'done' || !task.dueDate) return task
+          if (task.startDate && new Date(task.startDate).getTime() > now) return task
           if (new Date(task.dueDate).getTime() >= now) return task
+          const reward = rewardFromPlan(task, 'penalty', new Date().toISOString())
+          if (!reward) return task
           changed = true
           return {
             ...task,
-            reward: openReward(task, 'penalty', s.settings.penaltyAmount ?? 0, new Date().toISOString()),
+            reward,
           }
         })
         return changed ? { ...s, tasks } : s

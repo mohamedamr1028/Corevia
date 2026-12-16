@@ -1,4 +1,11 @@
-import type { InventoryItem, PayrollAdjustment, RewardDecision, StockTransaction, Task, TaskReward } from '../types'
+import type { InventoryItem, PayrollAdjustment, PersonAmount, RewardDecision, StockTransaction, Task, TaskReward } from '../types'
+
+/** No start date means the task is visible as soon as it is created. */
+export function taskHasStarted(task: { startDate?: string }, now = Date.now()) {
+  if (!task.startDate) return true
+  const start = new Date(task.startDate).getTime()
+  return Number.isNaN(start) || start <= now
+}
 
 export function taskAssignees(task: Pick<Task, 'assigneeIds' | 'assigneeId'>) {
   if (task.assigneeIds?.length) return task.assigneeIds
@@ -51,7 +58,7 @@ export function payrollAdjustment(
     title: task.title,
     kind: task.reward.kind,
     status: decision.status,
-    amount: task.reward.amount,
+    amount: decision.amount ?? task.reward.amount,
     decidedAt: when,
   }
 }
@@ -79,6 +86,58 @@ export function rewardLabel(task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'rew
   if (approved === decisions.length) return 'approved'
   if (!approved) return 'rejected'
   return `${approved} of ${decisions.length} approved`
+}
+
+export function personAmount(lines: PersonAmount[] | undefined, workerId: string) {
+  return lines?.find((line) => line.workerId === workerId)?.amount ?? 0
+}
+
+/** A reward only for the people who have an amount on this task. No amount means no bonus or penalty. */
+export function rewardFromPlan(
+  task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'bonuses' | 'penalties'>,
+  kind: TaskReward['kind'],
+  raisedAt: string,
+): TaskReward | null {
+  const lines = kind === 'bonus' ? task.bonuses : task.penalties
+  const decisions = taskAssignees(task).flatMap((workerId) => {
+    const amount = personAmount(lines, workerId)
+    if (amount <= 0) return []
+    return [{ workerId, status: 'pending' as const, amount }]
+  })
+  if (!decisions.length) return null
+  return {
+    kind,
+    status: 'pending',
+    amount: decisions[0].amount,
+    raisedAt,
+    decisions,
+  }
+}
+
+export function keptAmounts(assigneeIds: string[], lines?: PersonAmount[]) {
+  return (lines ?? []).filter((line) => assigneeIds.includes(line.workerId) && line.amount > 0)
+}
+
+export function keptManager(assigneeIds: string[], managerId?: string) {
+  if (assigneeIds.length < 2 || !managerId || !assigneeIds.includes(managerId)) return undefined
+  return managerId
+}
+
+export function canMoveTask(
+  task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'managerId'>,
+  userId: string | undefined,
+  workers: { id: string; userId?: string }[],
+  capability: string,
+) {
+  if (!userId) return false
+  if (capability === 'admin' || capability === 'supervisor') return true
+  if (capability !== 'worker') return false
+  const mine = workers.find((worker) => worker.userId === userId)
+  if (!mine) return false
+  const assigned = taskAssignees(task)
+  if (assigned.length && !assigned.includes(mine.id)) return false
+  if (task.managerId && assigned.length > 1) return task.managerId === mine.id
+  return true
 }
 
 export function openReward(

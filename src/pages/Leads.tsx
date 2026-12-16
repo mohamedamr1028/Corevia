@@ -18,7 +18,7 @@ export function Leads() {
   return (
     <div className="stack">
       <div className="toolbar">
-        <p className="muted" style={{ margin: 0 }}>Service leads for a battery change or a visit. Saving one also puts the appointment on the calendar and on the task board.</p>
+        <p className="muted" style={{ margin: 0 }}>Leads for a battery change or a visit. Saving one also puts the appointment on the calendar and on the task board.</p>
         {canCreate && (
           <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={16} /> New lead</button>
         )}

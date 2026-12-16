@@ -19,6 +19,7 @@ const lists = [
   'advances',
   'serials',
   'leads',
+  'supplyRequests',
   'alerts',
   'audit',
 ] as const
