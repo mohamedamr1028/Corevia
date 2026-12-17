@@ -3,6 +3,9 @@ import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { checkPassword, hashPasswords, mergeFor, viewFor } from './privacy.mjs'
+import { notifyTaskChanges } from './notify.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dist = join(root, 'dist')
@@ -36,6 +39,100 @@ const writeState = db.prepare(`
 if (process.env.RAILWAY_ENVIRONMENT) {
   const cleared = db.prepare('DELETE FROM app_state WHERE data_version < ?').run(DATA_VERSION)
   if (cleared.changes) console.log('Cleared the previous live workspace')
+}
+
+// The secret that signs sign-in tokens. Set SESSION_SECRET on Railway to choose your own,
+// otherwise one is created once and kept in the same database so it survives restarts and deploys.
+db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+function sessionSecret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET
+  const found = db.prepare("SELECT value FROM meta WHERE key = 'session_secret'").get()
+  if (found) return found.value
+  const created = randomBytes(32).toString('hex')
+  db.prepare("INSERT INTO meta (key, value) VALUES ('session_secret', ?)").run(created)
+  return created
+}
+const secret = sessionSecret()
+const TOKEN_DAYS = 7
+
+function sign(payload) {
+  return createHmac('sha256', secret).update(payload).digest('base64url')
+}
+
+function issueToken(userId) {
+  const payload = Buffer.from(JSON.stringify({ u: userId, e: Date.now() + TOKEN_DAYS * 86400000 })).toString('base64url')
+  return `${payload}.${sign(payload)}`
+}
+
+/** The signed-in user for this request, or null. */
+function authenticate(req, state) {
+  const header = req.headers.authorization || ''
+  const token = header.startsWith('Bearer ') ? header.slice(7) : ''
+  const [payload, mac] = token.split('.')
+  if (!payload || !mac) return null
+  const expected = Buffer.from(sign(payload))
+  const given = Buffer.from(mac)
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
+  try {
+    const { u, e } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    if (typeof e !== 'number' || e < Date.now()) return null
+    const user = (state?.users || []).find((item) => item.id === u)
+    return user && user.active ? user : null
+  } catch {
+    return null
+  }
+}
+
+// A few wrong passwords in a row from one place slows that place down.
+const attempts = new Map()
+function tooMany(key) {
+  const now = Date.now()
+  const hits = (attempts.get(key) || []).filter((time) => now - time < 5 * 60000)
+  attempts.set(key, hits)
+  return hits.length >= 10
+}
+function noteFailure(key) {
+  attempts.set(key, [...(attempts.get(key) || []), Date.now()])
+}
+
+function json(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+function readBody(req, limit = 64 * 1024 * 1024) {
+  return new Promise((resolveBody, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('too large'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolveBody(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function addAudit(state, user, action, details) {
+  const entry = { id: `au-${Date.now().toString(36)}${randomBytes(3).toString('hex')}`, userId: user.id, action, module: 'auth', details, createdAt: new Date().toISOString() }
+  return { ...state, audit: [entry, ...(state.audit || [])].slice(0, 200) }
+}
+
+// Passwords that were saved as plain text before sign-in moved to the server are hashed once, now.
+{
+  const row = readState.get()
+  if (row) {
+    const { state, changed } = hashPasswords(JSON.parse(row.json))
+    if (changed) {
+      writeState.run(JSON.stringify(state), row.revision + 1, row.data_version)
+      console.log('Hashed saved passwords')
+    }
+  }
 }
 
 const mime = {
@@ -97,27 +194,78 @@ function serveApp(req, res) {
 const server = createServer((req, res) => {
   const url = req.url || '/'
 
+  if (url === '/api/login' && req.method === 'POST') {
+    void (async () => {
+      try {
+        const body = JSON.parse(await readBody(req, 1024 * 64))
+        const email = String(body.email || '').trim().toLowerCase()
+        const password = String(body.password || '')
+        const row = readState.get()
+        if (!row) {
+          json(res, 409, { needsSeed: true })
+          return
+        }
+        const key = `${req.headers['x-forwarded-for'] || req.socket.remoteAddress}|${email}`
+        if (tooMany(key)) {
+          json(res, 429, { error: 'Too many attempts. Wait a few minutes.' })
+          return
+        }
+        let state = JSON.parse(row.json)
+        const user = (state.users || []).find((item) => item.active && String(item.email).toLowerCase() === email && checkPassword(item.password, password))
+        if (!user) {
+          noteFailure(key)
+          json(res, 401, { error: 'Invalid email or password' })
+          return
+        }
+        state = addAudit(hashPasswords(state).state, user, 'LOGIN', `${user.name} signed in`)
+        const revision = row.revision + 1
+        writeState.run(JSON.stringify(state), revision, row.data_version)
+        json(res, 200, { token: issueToken(user.id), me: user.id, revision, state: viewFor(state, user) })
+      } catch {
+        json(res, 400, { error: 'Bad request' })
+      }
+    })()
+    return
+  }
+
+  if (url === '/api/logout' && req.method === 'POST') {
+    const row = readState.get()
+    const state = row ? JSON.parse(row.json) : null
+    const user = authenticate(req, state)
+    if (row && user) writeState.run(JSON.stringify(addAudit(state, user, 'LOGOUT', 'User signed out')), row.revision + 1, row.data_version)
+    json(res, 200, {})
+    return
+  }
+
   if (url.startsWith('/api/state')) {
+    const row = readState.get()
+    const full = row ? JSON.parse(row.json) : null
+    const user = full ? authenticate(req, full) : null
+
     if (req.method === 'GET') {
-      const row = readState.get()
+      if (!row) {
+        json(res, 200, { state: null, revision: 0 })
+        return
+      }
+      if (!user) {
+        json(res, 401, { error: 'Sign in first' })
+        return
+      }
       const sinceParam = new URL(url, 'http://127.0.0.1').searchParams.get('since')
       const since = sinceParam === null ? null : Number(sinceParam)
-      if (row && since !== null && Number.isFinite(since) && row.revision === since) {
+      if (since !== null && Number.isFinite(since) && row.revision === since) {
         res.writeHead(204, { 'Cache-Control': 'no-store' })
         res.end()
         return
       }
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-      res.end(JSON.stringify({ state: row ? JSON.parse(row.json) : null, revision: row?.revision ?? 0 }))
+      json(res, 200, { state: viewFor(full, user), revision: row.revision, me: user.id })
       return
     }
 
     if (req.method === 'PUT') {
-      const chunks = []
-      req.on('data', (chunk) => chunks.push(chunk))
-      req.on('end', () => {
+      void (async () => {
         try {
-          const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          const payload = JSON.parse(await readBody(req))
           const revision = payload?.revision
           const nextState = payload?.state
           if (typeof revision !== 'number' || !nextState || typeof nextState !== 'object') {
@@ -125,22 +273,32 @@ const server = createServer((req, res) => {
             res.end()
             return
           }
-          const row = readState.get()
-          const current = row?.revision ?? 0
-          if (row && current !== revision) {
-            res.writeHead(409, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-            res.end(JSON.stringify({ state: JSON.parse(row.json), revision: current }))
+          // The very first save, on an empty database, plants the starting data. After that sign-in is required.
+          if (!row) {
+            const seeded = hashPasswords({ ...nextState, currentUserId: null }).state
+            writeState.run(JSON.stringify(seeded), 1, DATA_VERSION)
+            json(res, 200, { revision: 1 })
             return
           }
-          const saved = current + 1
-          writeState.run(JSON.stringify(nextState), saved, DATA_VERSION)
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-          res.end(JSON.stringify({ revision: saved }))
+          if (!user) {
+            json(res, 401, { error: 'Sign in first' })
+            return
+          }
+          if (row.revision !== revision) {
+            json(res, 409, { state: viewFor(full, user), revision: row.revision, me: user.id })
+            return
+          }
+          const merged = mergeFor(full, nextState, user)
+          const saved = row.revision + 1
+          writeState.run(JSON.stringify(merged), saved, DATA_VERSION)
+          // Tell workers about tasks that were just assigned to them. This never delays or fails the save.
+          notifyTaskChanges(full, merged, user)
+          json(res, 200, { revision: saved })
         } catch {
           res.writeHead(400)
           res.end()
         }
-      })
+      })()
       return
     }
 

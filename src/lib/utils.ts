@@ -1,4 +1,4 @@
-import type { InventoryItem, PayrollAdjustment, PersonAmount, RewardDecision, StockTransaction, Task, TaskReward } from '../types'
+import type { InventoryItem, PayrollAdjustment, PayrollExpense, PersonAmount, RewardDecision, StockTransaction, Task, TaskReward, WorkerExpense } from '../types'
 
 /** No start date means the task is visible as soon as it is created. */
 export function taskHasStarted(task: { startDate?: string }, now = Date.now()) {
@@ -74,6 +74,37 @@ export function workerPayrollAdjustments(
       return line ? [line] : []
     })
     .sort((a, b) => (a.decidedAt ?? '').localeCompare(b.decidedAt ?? ''))
+}
+
+/**
+ * Expenses payroll collects for a month: the ones the admin did not pay directly and has not
+ * settled in an earlier run. Approved ones are added to the worker, rejected ones stay listed
+ * but are not counted. Expenses still waiting for a decision are left out and carry over.
+ * Older months count too, so an expense decided after its month's payroll is collected in the next run.
+ */
+export function workerPayrollExpenses(
+  expenses: Pick<WorkerExpense, 'id' | 'workerId' | 'amount' | 'date' | 'note' | 'status' | 'paidAt' | 'payrollRunId'>[],
+  workerId: string,
+  period: string,
+): PayrollExpense[] {
+  return expenses
+    .filter(
+      (item) =>
+        item.workerId === workerId &&
+        !item.paidAt &&
+        !item.payrollRunId &&
+        item.status !== 'pending' &&
+        // Anything dated up to this month that was never settled, so a late decision is not stranded.
+        item.date.slice(0, 7) <= period,
+    )
+    .map((item) => ({
+      expenseId: item.id,
+      date: item.date,
+      note: item.note,
+      status: item.status as 'approved' | 'rejected',
+      amount: item.amount,
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date))
 }
 
 export function rewardLabel(task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'reward'>) {

@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { SEED } from '../data/seed'
 import { mergeLiveState } from '../lib/sync'
-import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, uid, workerPayrollAdjustments } from '../lib/utils'
+import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, uid, workerPayrollAdjustments, workerPayrollExpenses } from '../lib/utils'
 import { actsAs, canEditVisits } from '../lib/permissions'
 import type {
   Alert,
@@ -73,7 +73,7 @@ type TaskInput = {
 type AppContextValue = {
   state: AppState
   currentUser: User | null
-  login: (email: string, password: string) => string | null
+  login: (email: string, password: string) => Promise<string | null>
   logout: () => void
   resetDemo: () => void
   upsertItem: (item: Omit<InventoryItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void
@@ -104,6 +104,10 @@ type AppContextValue = {
   payInvoice: (id: string, amount: number) => void
   markAttendance: (workerId: string, day: string, present: boolean) => void
   giveAdvance: (workerId: string, amount: number, date: string, note: string) => void
+  addExpense: (input: { workerId?: string; amount: number; date: string; note: string }) => string | null
+  decideExpense: (id: string, status: 'approved' | 'rejected') => void
+  payExpense: (id: string) => void
+  removeExpense: (id: string) => void
   runPayroll: (period: string) => void
   removePayrollRun: (id: string) => void
   registerSerials: (orderId: string) => string | null
@@ -223,6 +227,7 @@ function hydrate(parsed: AppState): AppState {
     attendance: parsed.attendance ?? [],
     payrollRuns: parsed.payrollRuns ?? [],
     advances: parsed.advances ?? [],
+    expenses: parsed.expenses ?? [],
     serials: parsed.serials ?? [],
     leads: parsed.leads ?? [],
     supplyRequests: parsed.supplyRequests ?? [],
@@ -297,32 +302,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const savingRef = useRef(false)
   stateRef.current = state
 
+  const tokenRef = useRef<string | null>(sessionStorage.getItem('corevia-token'))
+
+  /** Every call to the server carries the sign-in token. A 401 means the sign-in is over. */
+  function authed(url: string, init: RequestInit = {}) {
+    return fetch(url, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${tokenRef.current ?? ''}` },
+    }).then((res) => {
+      if (res.status === 401) signedOut()
+      return res
+    })
+  }
+
+  function signedOut() {
+    tokenRef.current = null
+    sessionStorage.removeItem('corevia-token')
+    const seed = structuredClone(SEED)
+    lastServerJson.current = persistableJson(seed).json
+    pendingRef.current = false
+    writeGen.current++
+    setState(seed)
+  }
+
   useEffect(() => {
     let ignore = false
     ;(async () => {
       try {
-        const res = await fetch('/api/state')
-        const body = (await res.json()) as { state: AppState | null; revision?: number }
-        if (ignore) return
-        if (!body.state) {
-          const seed = structuredClone(SEED)
-          const saved = await fetch('/api/state', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ revision: body.revision ?? 0, state: { ...seed, currentUserId: null } }),
-          })
-          const ack = (await saved.json()) as { revision?: number }
-          revisionRef.current = ack.revision ?? 1
-          lastServerJson.current = persistableJson(seed).json
-          setState(seed)
-        } else {
-          const hydrated = hydrate(body.state)
-          revisionRef.current = body.revision ?? 0
-          lastServerJson.current = persistableJson(hydrated).json
-          setState(hydrated)
-        }
+        // Without a sign-in there is nothing to load. The login screen fetches the data once you are in.
+        if (!tokenRef.current) return
+        const res = await authed('/api/state')
+        if (!res.ok) return
+        const body = (await res.json()) as { state: AppState | null; revision?: number; me?: string }
+        if (ignore || !body.state) return
+        const hydrated = hydrate(body.state)
+        revisionRef.current = body.revision ?? 0
+        lastServerJson.current = persistableJson(hydrated).json
+        setState({ ...hydrated, currentUserId: body.me ?? null })
       } catch {
-        if (!ignore) setState(structuredClone(SEED))
+        /* stay on the login screen */
       } finally {
         if (!ignore) setReady(true)
       }
@@ -333,7 +351,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !tokenRef.current) return
     const { persistable, json } = persistableJson(state)
     if (json === lastServerJson.current) {
       pendingRef.current = false
@@ -346,7 +364,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (gen !== writeGen.current) return
         savingRef.current = true
         try {
-          const res = await fetch('/api/state', {
+          const res = await authed('/api/state', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ revision: revisionRef.current, state: persistable }),
@@ -378,10 +396,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!ready) return
     let cancel = false
     async function pull() {
-      if (cancel || document.hidden || pendingRef.current || savingRef.current) return
+      if (cancel || document.hidden || pendingRef.current || savingRef.current || !tokenRef.current) return
       try {
-        const res = await fetch(`/api/state?since=${revisionRef.current}`)
-        if (cancel || res.status === 204) return
+        const res = await authed(`/api/state?since=${revisionRef.current}`)
+        if (cancel || res.status === 204 || !res.ok) return
         const body = (await res.json()) as { state: AppState | null; revision: number }
         if (!body.state || body.revision === revisionRef.current) return
         if (pendingRef.current || savingRef.current) return
@@ -435,23 +453,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLanguage,
     balanceOf: (itemId) => getBalance(itemId, state.transactions),
 
-    login(email, password) {
-      const user = state.users.find(
-        (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password && u.active,
-      )
-      if (!user) return 'Invalid email or password'
-      setState((s) =>
-        pushAudit({ ...s, currentUserId: user.id }, user.id, 'LOGIN', 'auth', `${user.name} signed in`),
-      )
-      return null
+    async login(email, password) {
+      try {
+        const attempt = () =>
+          fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          })
+        let res = await attempt()
+        if (res.status === 409) {
+          // A brand new database: plant the starting data once, then sign in.
+          await fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ revision: 0, state: { ...structuredClone(SEED), currentUserId: null } }),
+          })
+          res = await attempt()
+        }
+        if (res.status === 429) return 'Too many attempts. Wait a few minutes.'
+        if (!res.ok) return 'Invalid email or password'
+        const body = (await res.json()) as { token: string; me: string; revision: number; state: AppState }
+        tokenRef.current = body.token
+        sessionStorage.setItem('corevia-token', body.token)
+        const hydrated = hydrate(body.state)
+        revisionRef.current = body.revision
+        lastServerJson.current = persistableJson(hydrated).json
+        setState({ ...hydrated, currentUserId: body.me })
+        return null
+      } catch {
+        return 'Could not reach the server'
+      }
     },
 
     logout() {
-      if (!state.currentUserId) return
-      setState((s) => {
-        const next = pushAudit(s, s.currentUserId!, 'LOGOUT', 'auth', 'User signed out')
-        return { ...next, currentUserId: null }
-      })
+      if (!tokenRef.current) return
+      void authed('/api/logout', { method: 'POST' }).catch(() => undefined)
+      signedOut()
     },
 
     resetDemo() {
@@ -1366,10 +1404,111 @@ export function AppProvider({ children }: { children: ReactNode }) {
       )
     },
 
+    addExpense({ workerId, amount, date, note }) {
+      if (!currentUser || cap === 'viewer') return 'exErrNotAllowed'
+      const own = state.workers.find((worker) => worker.userId === currentUser.id)
+      const canChoose = cap === 'admin' || cap === 'supervisor'
+      const target = canChoose && workerId ? workerId : own?.id
+      if (!target) return 'exErrNoWorker'
+      if (!(amount > 0)) return 'exErrAmount'
+      if (!date) return 'exErrDate'
+      if (!note.trim()) return 'exErrNote'
+      const now = new Date().toISOString()
+      setState((s) =>
+        pushAudit(
+          {
+            ...s,
+            expenses: [
+              { id: uid('exp'), workerId: target, amount, date, note: note.trim(), status: 'pending', createdAt: now, updatedAt: now },
+              ...s.expenses,
+            ],
+          },
+          currentUser.id,
+          'EXPENSE',
+          'expenses',
+          `Expense ${amount} · ${note.trim()}`,
+        ),
+      )
+      return null
+    },
+
+    decideExpense(id, status) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const item = s.expenses.find((expense) => expense.id === id)
+        // Once it is paid or settled in a payroll, the decision is final.
+        if (!item || item.paidAt || item.payrollRunId) return s
+        const now = new Date().toISOString()
+        return pushAudit(
+          {
+            ...s,
+            expenses: s.expenses.map((expense) =>
+              expense.id === id ? { ...expense, status, decidedBy: currentUser.id, decidedAt: now, updatedAt: now } : expense,
+            ),
+          },
+          currentUser.id,
+          status === 'approved' ? 'EXPENSE_APPROVE' : 'EXPENSE_REJECT',
+          'expenses',
+          `Expense ${item.amount} ${status}`,
+        )
+      })
+    },
+
+    payExpense(id) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const item = s.expenses.find((expense) => expense.id === id)
+        if (!item || item.paidAt || item.payrollRunId || item.status === 'rejected') return s
+        const now = new Date().toISOString()
+        return pushAudit(
+          {
+            ...s,
+            expenses: s.expenses.map((expense) =>
+              expense.id === id
+                ? {
+                    ...expense,
+                    // Paying a waiting expense approves it at the same time.
+                    status: 'approved' as const,
+                    decidedBy: expense.decidedBy ?? currentUser.id,
+                    decidedAt: expense.decidedAt ?? now,
+                    paidAt: now,
+                    paidBy: currentUser.id,
+                    updatedAt: now,
+                  }
+                : expense,
+            ),
+          },
+          currentUser.id,
+          'EXPENSE_PAY',
+          'expenses',
+          `Paid expense ${item.amount}`,
+        )
+      })
+    },
+
+    removeExpense(id) {
+      if (!currentUser) return
+      setState((s) => {
+        const item = s.expenses.find((expense) => expense.id === id)
+        if (!item || item.paidAt || item.payrollRunId) return s
+        const own = s.workers.find((worker) => worker.id === item.workerId)?.userId === currentUser.id
+        // The worker can take back their own request while it still waits. The admin can remove any open one.
+        if (!(cap === 'admin' || (own && item.status === 'pending'))) return s
+        return pushAudit(
+          { ...s, expenses: s.expenses.filter((expense) => expense.id !== id) },
+          currentUser.id,
+          'EXPENSE_DELETE',
+          'expenses',
+          `Removed expense ${item.amount}`,
+        )
+      })
+    },
+
     runPayroll(period) {
       if (!currentUser || cap !== 'admin') return
       setState((s) => {
         const appliedIds = new Set<string>()
+        const expenseIds = new Set<string>()
         const lines = s.workers.filter((worker) => worker.active).map((worker) => {
           const days = s.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
           const wage = worker.monthlySalary ?? 0
@@ -1380,7 +1519,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const open = s.advances.filter((advance) => advance.workerId === worker.id && !advance.payrollRunId && advance.date.startsWith(period))
           open.forEach((advance) => appliedIds.add(advance.id))
           const advance = open.reduce((sum, item) => sum + item.amount, 0)
-          return { workerId: worker.id, days, wage, bonus, penalty, advance, net: wage + bonus - penalty - advance, adjustments }
+          const expenseItems = workerPayrollExpenses(s.expenses, worker.id, period)
+          expenseItems.forEach((item) => expenseIds.add(item.expenseId))
+          const expenses = expenseItems.filter((item) => item.status === 'approved').reduce((sum, item) => sum + item.amount, 0)
+          return { workerId: worker.id, days, wage, bonus, penalty, advance, expenses, net: wage + bonus - penalty - advance + expenses, adjustments, expenseItems }
         })
         const run: PayrollRun = { id: uid('pay'), period, lines, createdAt: new Date().toISOString() }
         return pushAudit(
@@ -1388,6 +1530,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ...s,
             payrollRuns: [run, ...s.payrollRuns],
             advances: s.advances.map((item) => (appliedIds.has(item.id) ? { ...item, payrollRunId: run.id } : item)),
+            expenses: s.expenses.map((item) => (expenseIds.has(item.id) ? { ...item, payrollRunId: run.id, updatedAt: new Date().toISOString() } : item)),
           },
           currentUser.id,
           'PAYROLL',
@@ -1407,6 +1550,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ...s,
             payrollRuns: s.payrollRuns.filter((item) => item.id !== id),
             advances: s.advances.map((item) => (item.payrollRunId === id ? { ...item, payrollRunId: undefined } : item)),
+            expenses: s.expenses.map((item) => (item.payrollRunId === id ? { ...item, payrollRunId: undefined, updatedAt: new Date().toISOString() } : item)),
           },
           currentUser.id,
           'PAYROLL_DELETE',
@@ -1655,7 +1799,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             name: input.name,
             email,
             role: input.role || linked?.role || 'worker',
-            password: input.password || linked?.password || 'changeme',
+            password: input.password || (linked ? linked.password : 'changeme'),
             active: input.active,
             avatarColor: linked?.avatarColor || '#0F766E',
           }
@@ -1719,7 +1863,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             name,
             email,
             role: input.role || user?.role || 'worker',
-            password: input.password || user?.password || 'changeme',
+            password: input.password || (user ? user.password : 'changeme'),
             active: input.active,
             avatarColor: user?.avatarColor || '#0F766E',
           }
@@ -1776,7 +1920,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: input.name,
           email: input.email,
           role: input.role as Role,
-          password: input.password || existing?.password || 'changeme',
+          password: input.password || (existing ? existing.password : 'changeme'),
           active: input.active,
           avatarColor: input.avatarColor || existing?.avatarColor || '#0F766E',
         }

@@ -16,6 +16,7 @@ import {
   CalendarDays,
   ClipboardList,
   MapPin,
+  Receipt,
 } from 'lucide-react'
 import { Shield } from 'lucide-react'
 import { useApp } from '../store/AppContext'
@@ -50,6 +51,7 @@ const groups = [
       { to: '/sales', label: 'sales', icon: BadgeDollarSign },
       { to: '/finance', label: 'finance', icon: BadgeDollarSign },
       { to: '/payroll', label: 'payroll', icon: Users },
+      { to: '/expenses', label: 'expenses', icon: Receipt },
       { to: '/trace', label: 'trace', icon: QrCode },
       { to: '/reports', label: 'reports', icon: BarChart3 },
     ],
@@ -82,7 +84,7 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
       <div className="brand">
         <Mark />
         <div className="brand-text">
-          <strong>Corevia Energy</strong>
+          <strong>Corevia-Factory</strong>
           <span>Operations</span>
         </div>
       </div>
@@ -107,6 +109,11 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
                 {item.to === '/supplies' && state.supplyRequests.filter((request) => request.status === 'pending').length > 0 && (
                   <span className="soon" style={{ color: '#9ec5ff' }}>
                     {state.supplyRequests.filter((request) => request.status === 'pending').length}
+                  </span>
+                )}
+                {item.to === '/expenses' && state.expenses.filter((expense) => expense.status === 'pending').length > 0 && currentUser && ['admin'].includes(currentUser.role) && (
+                  <span className="soon" style={{ color: '#9ec5ff' }}>
+                    {state.expenses.filter((expense) => expense.status === 'pending').length}
                   </span>
                 )}
                 {item.to === '/alerts' && openAlerts > 0 && (

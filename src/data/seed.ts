@@ -3,7 +3,7 @@ import type { AppState } from '../types'
 export const SEED: AppState = {
   currentUserId: null,
   settings: {
-    companyName: 'Corevia Energy',
+    companyName: 'Corevia-Factory',
     currency: 'EGP',
     timezone: 'Africa/Cairo',
     language: 'en',
@@ -81,6 +81,7 @@ export const SEED: AppState = {
   attendance: [],
   payrollRuns: [],
   advances: [],
+  expenses: [],
   serials: [],
   leads: [],
   supplyRequests: [],

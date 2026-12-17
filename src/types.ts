@@ -200,6 +200,33 @@ export interface PayrollAdjustment {
   decidedAt?: string
 }
 
+export interface WorkerExpense {
+  id: string
+  workerId: string
+  amount: number
+  /** The day the worker paid. Payroll collects it in this month. */
+  date: string
+  note: string
+  status: 'pending' | 'approved' | 'rejected'
+  /** Set when the admin paid it back directly, outside payroll. */
+  paidAt?: string
+  paidBy?: string
+  decidedBy?: string
+  decidedAt?: string
+  /** Set when a payroll run settles this expense (paid back or closed as rejected). */
+  payrollRunId?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PayrollExpense {
+  expenseId: string
+  date: string
+  note: string
+  status: 'approved' | 'rejected'
+  amount: number
+}
+
 export interface PayrollLine {
   workerId: string
   days: number
@@ -207,7 +234,11 @@ export interface PayrollLine {
   bonus: number
   penalty: number
   advance: number
+  /** Approved, unpaid expenses added back to the worker. */
+  expenses?: number
   net: number
+  /** Expenses behind the reimbursement, including rejected ones. */
+  expenseItems?: PayrollExpense[]
   /** Tasks behind the bonus and penalty, including ones that were rejected. */
   adjustments?: PayrollAdjustment[]
 }
@@ -358,6 +389,8 @@ export interface AppSettings {
   timezone: string
   language: 'en' | 'ar'
   allowNegativeStock: boolean
+  /** Send each assigned worker a WhatsApp message about their task. On unless this is false. */
+  notifyTasks?: boolean
   /** Paths each role may open. Missing means every screen. The built-in admin always has every screen. */
   screenAccess?: Partial<Record<string, string[]>>
 }
@@ -395,6 +428,7 @@ export interface AppState {
   attendance: AttendanceMark[]
   payrollRuns: PayrollRun[]
   advances: SalaryAdvance[]
+  expenses: WorkerExpense[]
   serials: SerialUnit[]
   leads: Lead[]
   supplyRequests: SupplyRequest[]

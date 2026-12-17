@@ -4,6 +4,8 @@ import { Modal } from '../components/Modal'
 import { useApp } from '../store/AppContext'
 import { ROLES, roleName } from '../lib/permissions'
 import { formatEGP, roleLabel } from '../lib/utils'
+import { translate } from '../i18n'
+import { normalizePhone } from '../lib/phone'
 import type { User, Worker } from '../types'
 
 const emptyForm = {
@@ -14,6 +16,7 @@ const emptyForm = {
   active: true,
   department: 'Assembly',
   team: 'Line A',
+  phone: '',
   monthlySalary: 0,
 }
 
@@ -26,6 +29,7 @@ type PersonRow = {
 
 export function Workers() {
   const { state, currentUser, capability, savePerson, language } = useApp()
+  const t = (key: string) => translate(language, key)
   const isAdmin = capability === 'admin'
   const canEdit = !!currentUser && ['admin', 'supervisor'].includes(capability)
   const [open, setOpen] = useState(false)
@@ -66,6 +70,7 @@ export function Workers() {
       active: person.user?.active ?? person.worker?.active ?? true,
       department: person.worker?.department ?? 'Assembly',
       team: person.worker?.team ?? 'Line A',
+      phone: person.worker?.phone ?? '',
       monthlySalary: person.worker?.monthlySalary ?? 0,
     })
     setOpen(true)
@@ -73,6 +78,11 @@ export function Workers() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    const phone = normalizePhone(form.phone)
+    if (phone === null) {
+      setError(t('phoneBad'))
+      return
+    }
     const message = savePerson({
       userId: editing?.user?.id,
       workerId: editing?.worker?.id,
@@ -83,6 +93,7 @@ export function Workers() {
       active: form.active,
       department: form.department,
       team: form.team,
+      phone,
       monthlySalary: form.monthlySalary,
     })
     if (message) {
@@ -115,6 +126,7 @@ export function Workers() {
                 <th>Role</th>
                 <th>Department</th>
                 <th>Team</th>
+                <th>{t('phone')}</th>
                 <th>Monthly salary</th>
                 <th>Status</th>
                 <th></th>
@@ -131,6 +143,7 @@ export function Workers() {
                     <td>{person.user ? roleName(state.customRoles, person.user.role, language) : '—'}</td>
                     <td>{person.worker?.department || '—'}</td>
                     <td>{person.worker?.team || '—'}</td>
+                    <td dir="ltr" style={{ textAlign: 'start' }}>{person.worker?.phone || '—'}</td>
                     <td>{person.worker ? formatEGP(person.worker.monthlySalary ?? 0, state.settings.currency) : '—'}</td>
                     <td>
                       <span className={`badge ${active ? 'ok' : 'neutral'}`}>
@@ -149,7 +162,7 @@ export function Workers() {
               })}
               {!people.length && (
                 <tr>
-                  <td colSpan={8} className="empty">No people yet. Add a person to give them a login and a work record.</td>
+                  <td colSpan={9} className="empty">No people yet. Add a person to give them a login and a work record.</td>
                 </tr>
               )}
             </tbody>
@@ -208,6 +221,11 @@ export function Workers() {
               <div>
                 <label className="label">Team</label>
                 <input className="field" style={{ width: '100%' }} required value={form.team} onChange={(e) => setForm({ ...form, team: e.target.value })} />
+              </div>
+              <div>
+                <label className="label">{t('phone')}</label>
+                <input className="field" style={{ width: '100%' }} type="tel" inputMode="tel" dir="ltr" autoComplete="off" placeholder="01012345678" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <div className="muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>{t('phoneHelp')}</div>
               </div>
               <div>
                 <label className="label">Monthly salary</label>

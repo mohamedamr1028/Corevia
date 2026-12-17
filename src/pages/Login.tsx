@@ -22,14 +22,14 @@ export function Login() {
 
   if (currentUser) return <Navigate to="/" replace />
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault()
     const name = emailName(email)
     if (!name) {
       setError(t('needEmailName'))
       return
     }
-    const message = login(`${name}${EMAIL_DOMAIN}`, password)
+    const message = await login(`${name}${EMAIL_DOMAIN}`, password)
     setError(message ? t('badLogin') : null)
   }
 
@@ -39,13 +39,13 @@ export function Login() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Mark />
-            <strong style={{ fontFamily: 'var(--display)', fontSize: '1.4rem' }}>Corevia Energy</strong>
+            <strong style={{ fontFamily: 'var(--display)', fontSize: '1.4rem' }}>Corevia-Factory</strong>
           </div>
           <h1>{t('loginHeroTitle')}</h1>
           <p>{t('loginHeroText')}</p>
         </div>
         <div className="muted" style={{ color: 'rgba(243,250,246,0.65)' }}>
-          Corevia Energy
+          Corevia-Factory
         </div>
       </section>
 

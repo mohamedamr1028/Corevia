@@ -72,8 +72,12 @@ const titles: Record<string, { en: { title: string; subtitle: string }; ar: { ti
     ar: { title: 'المالية والمستحقات', subtitle: 'الفواتير بعد تسليم العرض، والمدفوعات عليها' },
   },
   '/payroll': {
-    en: { title: 'Attendance & payroll', subtitle: 'Monthly salary, attendance, and approved task bonuses and penalties' },
-    ar: { title: 'الحضور والرواتب', subtitle: 'الراتب الشهري والحضور والمكافآت والخصومات المقبولة' },
+    en: { title: 'Payroll', subtitle: 'Monthly salary, advances, expenses, and approved task bonuses and penalties' },
+    ar: { title: 'الرواتب', subtitle: 'الراتب الشهري والسلف والمصروفات والمكافآت والخصومات المقبولة' },
+  },
+  '/expenses': {
+    en: { title: 'Expenses', subtitle: 'Money workers paid for the factory. Approve, reject, or pay it back at any time' },
+    ar: { title: 'المصروفات', subtitle: 'ما دفعه العمال للمصنع. وافق أو ارفض أو ردّه في أي وقت' },
   },
   '/trace': {
     en: { title: 'Serial traceability', subtitle: 'One code per finished unit, after the order is done and QC has passed' },
@@ -99,7 +103,7 @@ export function Layout() {
   const [menu, setMenu] = useState(false)
   const page = titles[location.pathname]
   const meta = page?.[language] ?? page?.en ?? {
-    title: 'Corevia Energy',
+    title: 'Corevia-Factory',
     subtitle: language === 'ar' ? 'التشغيل' : 'Operations',
   }
 

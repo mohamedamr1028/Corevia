@@ -1,4 +1,4 @@
-# Corevia
+# Corevia-Factory
 
 Manufacturing ERP — Phase 1 for WattWorks lithium battery assembly.
 
@@ -9,6 +9,7 @@ Manufacturing ERP — Phase 1 for WattWorks lithium battery assembly.
 - Task management (production / inventory / general) with board + list, comments, history
 - Workers with team/department and optional linked login
 - Users & roles, alerts center, audit log, settings
+- Expenses: workers log what they paid; the admin approves, rejects, or pays it any time, and unpaid decided ones are collected in payroll
 - Sidebar roadmap: Phase 2 Manufacturing and Phase 3 Full ERP shown greyed out
 
 ## Run
@@ -31,3 +32,21 @@ Open these in Chrome (presentation: press `F` for fullscreen; document: Ctrl+P �
 ## Stack
 
 React · TypeScript · Vite · React Router · Recharts · localStorage persistence
+
+## Sign-in and data privacy
+
+- Sign-in happens on the server. It hands out a signed token that lasts 7 days, and every data request needs it.
+- Each person only receives what they may see. A worker gets their own salary, advances, expenses, payroll lines and task bonuses. Nobody receives passwords. Passwords are stored hashed.
+- The server also checks what a browser sends back. A worker cannot approve their own expense, change salaries, settings or roles, or overwrite hidden records.
+- On Railway nothing extra is needed. The signing secret is created once and kept in the database next to the data. To choose your own, set the `SESSION_SECRET` variable.
+- Change the default admin password after the first deploy.
+
+## WhatsApp task messages
+
+When an admin assigns a task, or reassigns it, every worker involved gets an Arabic WhatsApp message. It has the task, the deadline, their own bonus and penalty only, who the manager is, and a request to set the task to "In progress" on the website. Nobody has to reply. Workers need a phone number on the Workers screen. Turn it on or off under Settings.
+
+Messages go out through Corevia-Bot. Set these on this Railway service:
+
+- `WHATSAPP_NOTIFY_URL` — the bot's address plus `/api/notify`
+- `WHATSAPP_NOTIFY_KEY` — a long random secret, the same value as `NOTIFY_API_KEY` on the bot
+- `PUBLIC_URL` — optional, this app's address, added to the message as a link

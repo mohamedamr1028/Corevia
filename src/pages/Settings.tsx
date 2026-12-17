@@ -74,6 +74,19 @@ export function Settings() {
               <option value="yes">Allow negative balances</option>
             </select>
           </div>
+          <div className="full">
+            <label className="label">WhatsApp task messages</label>
+            <select
+              className="select"
+              style={{ width: '100%' }}
+              disabled={!isAdmin}
+              value={form.notifyTasks === false ? 'no' : 'yes'}
+              onChange={(e) => setForm({ ...form, notifyTasks: e.target.value === 'yes' })}
+            >
+              <option value="yes">Message workers when a task is assigned or reassigned to them</option>
+              <option value="no">Do not send messages</option>
+            </select>
+          </div>
           {isAdmin && (
             <div className="full" style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button className="btn btn-primary" type="submit">

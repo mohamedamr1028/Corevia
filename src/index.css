@@ -879,3 +879,91 @@ html[dir='rtl'] .login-lead {
     flex-wrap: wrap;
   }
 }
+
+/* Payroll: one readable row per person, details on demand */
+.pay-head,
+.pay-person > summary {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1fr 1.2fr;
+  gap: 12px;
+  align-items: center;
+}
+.pay-head {
+  padding: 6px 14px;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.pay-person {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  margin-bottom: 8px;
+}
+.pay-person > summary {
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.pay-person > summary::-webkit-details-marker {
+  display: none;
+}
+.pay-person[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.pay-body {
+  padding: 14px;
+}
+.pay-plus {
+  color: var(--ok);
+}
+.pay-minus {
+  color: var(--danger);
+}
+.statement-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  background: var(--ok-soft);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  margin-bottom: 8px;
+}
+.statement-total strong {
+  font-size: 1.6rem;
+}
+.statement-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--line);
+}
+details.statement-line > summary {
+  cursor: pointer;
+  list-style: none;
+}
+details.statement-line > summary::-webkit-details-marker {
+  display: none;
+}
+.statement-items {
+  margin: 4px 0 10px;
+  padding-inline-start: 22px;
+  color: var(--ink-muted);
+  line-height: 1.8;
+}
+@media (max-width: 720px) {
+  .pay-head {
+    display: none;
+  }
+  .pay-person > summary {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* Amounts keep their sign and currency in one piece, also in right-to-left pages */
+.money {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}

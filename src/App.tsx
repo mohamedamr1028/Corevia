@@ -18,6 +18,7 @@ import { Purchasing } from './pages/Purchasing'
 import { Sales } from './pages/Sales'
 import { Finance } from './pages/Finance'
 import { Payroll } from './pages/Payroll'
+import { Expenses } from './pages/Expenses'
 import { Trace } from './pages/Trace'
 import { Reports } from './pages/Reports'
 import { Leads } from './pages/Leads'
@@ -68,6 +69,7 @@ function AppRoutes() {
         <Route path="sales" element={<Sales />} />
         <Route path="finance" element={<Finance />} />
         <Route path="payroll" element={<Payroll />} />
+        <Route path="expenses" element={<Expenses />} />
         <Route path="trace" element={<Trace />} />
         <Route path="reports" element={<Reports />} />
         <Route path="leads" element={<Leads />} />

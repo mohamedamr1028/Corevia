@@ -1,0 +1,167 @@
+import { useState } from 'react'
+import { translate } from '../i18n'
+import { useApp } from '../store/AppContext'
+import { formatEGP } from '../lib/utils'
+import type { WorkerExpense } from '../types'
+
+type Filter = 'all' | 'pending' | 'approved' | 'rejected' | 'paid'
+
+function expenseState(item: WorkerExpense, t: (key: string) => string) {
+  if (item.paidAt) return { label: t('exPaid'), tone: 'ok' }
+  if (item.payrollRunId) return { label: item.status === 'approved' ? t('exPaidPayroll') : t('exRejectedClosed'), tone: item.status === 'approved' ? 'ok' : 'neutral' }
+  if (item.status === 'approved') return { label: t('exApprovedPays'), tone: 'info' }
+  if (item.status === 'rejected') return { label: t('exRejected'), tone: 'danger' }
+  return { label: t('exWaiting'), tone: 'warn' }
+}
+
+export function Expenses() {
+  const { state, currentUser, capability, addExpense, decideExpense, payExpense, removeExpense, language } = useApp()
+  const t = (key: string) => translate(language, key)
+  const today = new Date().toISOString().slice(0, 10)
+  const isAdmin = capability === 'admin'
+  const seesAll = isAdmin || capability === 'supervisor'
+  const own = state.workers.find((worker) => worker.userId === currentUser?.id)
+  const canAdd = capability !== 'viewer' && (seesAll || !!own)
+  const currency = state.settings.currency
+  const [form, setForm] = useState({ workerId: '', amount: 0, date: today, note: '' })
+  const [filter, setFilter] = useState<Filter>('all')
+  const [error, setError] = useState('')
+
+  const workerName = (id: string) => state.workers.find((worker) => worker.id === id)?.name ?? '—'
+  const visible = state.expenses
+    .filter((item) => seesAll || item.workerId === own?.id)
+    .filter((item) => {
+      if (filter === 'all') return true
+      if (filter === 'paid') return !!item.paidAt || (!!item.payrollRunId && item.status === 'approved')
+      return item.status === filter && !item.paidAt
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+
+  const open = state.expenses.filter((item) => (seesAll || item.workerId === own?.id) && !item.paidAt && !item.payrollRunId)
+  const waiting = open.filter((item) => item.status === 'pending')
+  const owed = open.filter((item) => item.status === 'approved').reduce((sum, item) => sum + item.amount, 0)
+
+  return (
+    <div className="stack">
+      <p className="muted">{t('exIntro')}</p>
+
+      <section className="panel panel-pad">
+        <h2 style={{ marginTop: 0 }}>{t('exNew')}</h2>
+        {canAdd ? (
+          <form
+            className="toolbar"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const message = addExpense({ workerId: form.workerId || undefined, amount: form.amount, date: form.date, note: form.note })
+              setError(message ? t(message) : '')
+              if (!message) setForm({ ...form, amount: 0, note: '' })
+            }}
+          >
+            {seesAll && (
+              <select className="select" required={!own} value={form.workerId} onChange={(e) => setForm({ ...form, workerId: e.target.value })}>
+                <option value="">{own ? t('exMe') : t('colWorker')}</option>
+                {state.workers.filter((worker) => worker.active && worker.id !== own?.id).map((worker) => (
+                  <option key={worker.id} value={worker.id}>{worker.name}</option>
+                ))}
+              </select>
+            )}
+            <input className="field" type="number" min={0.01} step="any" required placeholder={t('exAmountPh')} value={form.amount || ''} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} />
+            <input className="field" type="date" required max={today} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            <input className="field" required placeholder={t('exNotePh')} style={{ flex: 1, minWidth: 220 }} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <button className="btn btn-primary" type="submit">{t('exAdd')}</button>
+          </form>
+        ) : (
+          <p className="muted">{capability === 'viewer' ? t('exViewer') : t('exNoLink')}</p>
+        )}
+        {error && <p className="alert-banner">{error}</p>}
+      </section>
+
+      <section className="panel panel-pad">
+        <div className="toolbar">
+          <h2 style={{ margin: 0 }}>{seesAll ? t('exAll') : t('exMine')}</h2>
+          <span className="muted">{waiting.length} {t('exWaitingCount')} · {formatEGP(owed, currency)} {t('exApprovedUnpaid')}</span>
+          <select className="select" style={{ marginLeft: 'auto' }} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+            <option value="all">{t('exFAll')}</option>
+            <option value="pending">{t('exFWaiting')}</option>
+            <option value="approved">{t('exFApproved')}</option>
+            <option value="rejected">{t('exFRejected')}</option>
+            <option value="paid">{t('exFPaid')}</option>
+          </select>
+        </div>
+        <div className="table-wrap">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>{t('colDate')}</th>
+                {seesAll && <th>{t('colWorker')}</th>}
+                <th>{t('colAmount')}</th>
+                <th>{t('exWhatFor')}</th>
+                <th>{t('colStatus')}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((item) => {
+                const info = expenseState(item, t)
+                const settled = !!item.paidAt || !!item.payrollRunId
+                const mine = item.workerId === own?.id
+                return (
+                  <tr key={item.id}>
+                    <td>{item.date}</td>
+                    {seesAll && <td style={{ fontWeight: 700 }}>{workerName(item.workerId)}</td>}
+                    <td>{formatEGP(item.amount, currency)}</td>
+                    <td>{item.note}</td>
+                    <td>
+                      <span className={`badge ${info.tone}`}>{info.label}</span>
+                      {item.paidAt && <div className="muted">{new Date(item.paidAt).toLocaleDateString()}</div>}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {isAdmin && !settled && item.status !== 'rejected' && (
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => payExpense(item.id)}>
+                            {t('exPayNow')}
+                          </button>
+                        )}
+                        {isAdmin && !settled && item.status === 'pending' && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideExpense(item.id, 'approved')}>
+                            {t('approve')}
+                          </button>
+                        )}
+                        {isAdmin && !settled && item.status !== 'rejected' && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideExpense(item.id, 'rejected')}>
+                            {t('reject')}
+                          </button>
+                        )}
+                        {isAdmin && !settled && item.status === 'rejected' && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideExpense(item.id, 'approved')}>
+                            {t('exApproveInstead')}
+                          </button>
+                        )}
+                        {!settled && (isAdmin || (mine && item.status === 'pending')) && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => {
+                              if (window.confirm(t('exConfirmRemove'))) removeExpense(item.id)
+                            }}
+                          >
+                            {t('remove')}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+              {!visible.length && (
+                <tr>
+                  <td colSpan={seesAll ? 6 : 5} className="empty">{t('exNone')}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  )
+}

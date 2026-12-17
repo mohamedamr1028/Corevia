@@ -1,76 +1,245 @@
-import { Fragment, useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
-import { formatEGP, workerPayrollAdjustments } from '../lib/utils'
-import type { PayrollAdjustment } from '../types'
+import { formatEGP, workerPayrollAdjustments, workerPayrollExpenses } from '../lib/utils'
+import type { PayrollAdjustment, PayrollExpense, PayrollLine, SalaryAdvance } from '../types'
 
-function AdjustmentDetail({ items, currency }: { items: PayrollAdjustment[]; currency: string }) {
-  if (!items.length) {
-    return <p className="muted" style={{ margin: '8px 0 0' }}>No accepted or rejected bonuses or penalties in this month.</p>
+type T = (key: string) => string
+
+/** Everything one person gets, or loses, in one month. */
+interface Statement {
+  salary: number
+  bonus: number
+  penalty: number
+  advance: number
+  expenses: number
+  net: number
+  bonusItems: PayrollAdjustment[]
+  penaltyItems: PayrollAdjustment[]
+  expenseItems: PayrollExpense[]
+  advanceItems: SalaryAdvance[]
+  waiting: number
+}
+
+const sum = (list: { amount: number }[]) => list.reduce((total, item) => total + item.amount, 0)
+
+function fromLine(line: PayrollLine): Statement {
+  const adjustments = line.adjustments ?? []
+  const counted = (kind: 'bonus' | 'penalty') => adjustments.filter((item) => item.kind === kind)
+  return {
+    salary: line.wage,
+    bonus: line.bonus,
+    penalty: line.penalty,
+    advance: line.advance ?? 0,
+    expenses: line.expenses ?? 0,
+    net: line.net,
+    bonusItems: counted('bonus'),
+    penaltyItems: counted('penalty'),
+    expenseItems: line.expenseItems ?? [],
+    advanceItems: [],
+    waiting: 0,
   }
+}
+
+function Item({ title, note, amount, counted, currency, t }: { title: string; note?: string; amount: number; counted: boolean; currency: string; t: T }) {
   return (
-    <div className="table-wrap" style={{ marginTop: 8 }}>
-      <table className="data">
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th>Type</th>
-            <th>Decision</th>
-            <th>Amount</th>
-            <th>In this payroll</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => {
-            const accepted = item.status === 'approved'
-            return (
-              <tr key={item.taskId}>
-                <td style={{ fontWeight: 700 }}>{item.title}</td>
-                <td>{item.kind === 'bonus' ? 'Bonus' : 'Penalty'}</td>
-                <td>
-                  <span className={`badge ${accepted ? 'ok' : 'danger'}`}>{accepted ? 'Accepted' : 'Rejected'}</span>
-                </td>
-                <td>{formatEGP(item.amount, currency)}</td>
-                <td>{accepted ? 'Counted' : 'Not counted'}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+    <li style={counted ? undefined : { opacity: 0.65, textDecoration: 'line-through' }}>
+      <strong>{title}</strong>
+      {note ? ` · ${note}` : ''} — <span className="money">{formatEGP(amount, currency)}</span>
+      {!counted && <em style={{ textDecoration: 'none', display: 'inline-block', marginInlineStart: 6 }}> ({t('pyNotCounted')})</em>}
+    </li>
+  )
+}
+
+function Line({ label, value, sign, count, children }: { label: string; value: string; sign?: '+' | '-'; count?: number; children?: ReactNode }) {
+  const tone = sign === '+' ? 'pay-plus' : sign === '-' ? 'pay-minus' : ''
+  const head = (
+    <>
+      <span>{label}{count ? <span className="muted"> · {count}</span> : null}</span>
+      <strong className={`money ${tone}`}>{sign === '-' ? '−' : sign === '+' ? '+' : ''}{value}</strong>
+    </>
+  )
+  if (!children) return <div className="statement-row">{head}</div>
+  return (
+    <details className="statement-line">
+      <summary className="statement-row">{head}</summary>
+      {children}
+    </details>
+  )
+}
+
+function StatementCard({ s, currency, t }: { s: Statement; currency: string; t: T }) {
+  const m = (value: number) => formatEGP(value, currency)
+  const countedBonus = s.bonusItems.filter((item) => item.status === 'approved')
+  const countedPenalty = s.penaltyItems.filter((item) => item.status === 'approved')
+  const countedExpenses = s.expenseItems.filter((item) => item.status === 'approved')
+  return (
+    <div>
+      <div className="statement-total">
+        <span>{t('pyNet')}</span>
+        <strong className="money">{m(s.net)}</strong>
+      </div>
+      <Line label={t('pySalary')} value={m(s.salary)} />
+      {(s.bonus > 0 || s.bonusItems.length > 0) && (
+        <Line label={t('pyBonuses')} value={m(s.bonus)} sign="+" count={countedBonus.length}>
+          <ul className="statement-items">
+            {s.bonusItems.map((item) => (
+              <Item key={item.taskId} title={item.title} amount={item.amount} counted={item.status === 'approved'} currency={currency} t={t} />
+            ))}
+          </ul>
+        </Line>
+      )}
+      {(s.expenses > 0 || s.expenseItems.length > 0) && (
+        <Line label={t('pyExpenses')} value={m(s.expenses)} sign="+" count={countedExpenses.length}>
+          <ul className="statement-items">
+            {s.expenseItems.map((item) => (
+              <Item key={item.expenseId} title={item.note} note={item.date} amount={item.amount} counted={item.status === 'approved'} currency={currency} t={t} />
+            ))}
+          </ul>
+        </Line>
+      )}
+      {(s.penalty > 0 || s.penaltyItems.length > 0) && (
+        <Line label={t('pyPenalties')} value={m(s.penalty)} sign="-" count={countedPenalty.length}>
+          <ul className="statement-items">
+            {s.penaltyItems.map((item) => (
+              <Item key={item.taskId} title={item.title} amount={item.amount} counted={item.status === 'approved'} currency={currency} t={t} />
+            ))}
+          </ul>
+        </Line>
+      )}
+      {s.advance > 0 && (
+        <Line label={t('pyAdvances')} value={m(s.advance)} sign="-" count={s.advanceItems.length || undefined}>
+          {s.advanceItems.length > 0 && (
+            <ul className="statement-items">
+              {s.advanceItems.map((item) => (
+                <li key={item.id}>{item.date} — <span className="money">{m(item.amount)}</span></li>
+              ))}
+            </ul>
+          )}
+        </Line>
+      )}
+      {s.waiting > 0 && <p className="muted" style={{ margin: '10px 0 0' }}>{s.waiting} {t('pyWaiting')}</p>}
+    </div>
+  )
+}
+
+/** One worker, collapsed to a single readable row. Open it to see where every number came from. */
+function PersonRow({ name, s, currency, t }: { name: string; s: Statement; currency: string; t: T }) {
+  const m = (value: number) => formatEGP(value, currency)
+  return (
+    <details className="pay-person">
+      <summary>
+        <strong>{name}</strong>
+        <span className="money">{m(s.salary)}</span>
+        <span className="money pay-plus">+{m(s.bonus + s.expenses)}</span>
+        <span className="money pay-minus">−{m(s.penalty + s.advance)}</span>
+        <strong className="money">{m(s.net)}</strong>
+      </summary>
+      <div className="pay-body">
+        <StatementCard s={s} currency={currency} t={t} />
+      </div>
+    </details>
+  )
+}
+
+function PayHead({ t }: { t: T }) {
+  return (
+    <div className="pay-head">
+      <span>{t('colWorker')}</span>
+      <span>{t('pySalary')}</span>
+      <span>{t('pyAdded')}</span>
+      <span>{t('pyTaken')}</span>
+      <span>{t('pyNet')}</span>
     </div>
   )
 }
 
 export function Payroll() {
-  const { state, currentUser, capability, markAttendance, giveAdvance, runPayroll, removePayrollRun } = useApp()
-  const canMark = currentUser && ['admin', 'supervisor'].includes(capability)
+  const { state, currentUser, capability, giveAdvance, runPayroll, removePayrollRun, language } = useApp()
+  const t: T = (key) => translate(language, key)
   const today = new Date().toISOString().slice(0, 10)
-  const [day, setDay] = useState(today)
   const [period, setPeriod] = useState(today.slice(0, 7))
   const [advance, setAdvance] = useState({ workerId: '', amount: 0, date: today })
-  const workers = state.workers.filter((worker) => worker.active)
+  const isAdmin = capability === 'admin'
+  const seesAll = isAdmin || capability === 'supervisor'
+  const own = state.workers.find((worker) => worker.userId === currentUser?.id)
+  // Everyone sees their own pay. Only an admin or supervisor sees the whole team.
+  const visibleWorker = (id: string) => seesAll || id === own?.id
+  const workers = state.workers.filter((worker) => worker.active && visibleWorker(worker.id))
   const currency = state.settings.currency
-  const salaries = workers.map((worker) => {
-    const days = state.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
-    const monthly = worker.monthlySalary ?? 0
-    const wage = monthly
+
+  const statements = workers.map((worker) => {
     const adjustments = workerPayrollAdjustments(state.tasks, worker.id, period)
     const counted = adjustments.filter((item) => item.status === 'approved')
-    const bonus = counted.filter((item) => item.kind === 'bonus').reduce((sum, item) => sum + item.amount, 0)
-    const penalty = counted.filter((item) => item.kind === 'penalty').reduce((sum, item) => sum + item.amount, 0)
-    const advance = state.advances
-      .filter((item) => item.workerId === worker.id && item.date.startsWith(period))
-      .reduce((sum, item) => sum + item.amount, 0)
-    return { worker, days, monthly, wage, bonus, penalty, advance, adjustments, net: wage + bonus - penalty - advance }
+    const bonus = sum(counted.filter((item) => item.kind === 'bonus'))
+    const penalty = sum(counted.filter((item) => item.kind === 'penalty'))
+    const advanceItems = state.advances.filter((item) => item.workerId === worker.id && item.date.startsWith(period))
+    const advanceTotal = sum(advanceItems)
+    const expenseItems = workerPayrollExpenses(state.expenses, worker.id, period)
+    const expenses = sum(expenseItems.filter((item) => item.status === 'approved'))
+    const salary = worker.monthlySalary ?? 0
+    const waiting = state.expenses.filter((item) => item.workerId === worker.id && item.status === 'pending' && !item.paidAt && item.date.slice(0, 7) <= period).length
+    const s: Statement = {
+      salary,
+      bonus,
+      penalty,
+      advance: advanceTotal,
+      expenses,
+      net: salary + bonus + expenses - penalty - advanceTotal,
+      bonusItems: adjustments.filter((item) => item.kind === 'bonus'),
+      penaltyItems: adjustments.filter((item) => item.kind === 'penalty'),
+      expenseItems,
+      advanceItems,
+      waiting,
+    }
+    return { worker, s }
   })
+
+  const runs = state.payrollRuns.filter((run) => run.lines.some((line) => visibleWorker(line.workerId)))
+  const myStatement = !seesAll && own ? statements.find((item) => item.worker.id === own.id)?.s : undefined
 
   return (
     <div className="stack">
-      <p className="muted">Monthly salary, plus bonuses approved in that month, minus penalties approved in that month and salary advances given in that month.</p>
+      {!seesAll && !own && <p className="alert-banner">{t('prNotLinked')}</p>}
+
       <section className="panel panel-pad">
-        <h2 style={{ marginTop: 0 }}>Salary advance</h2>
-        {canMark ? (
+        <div className="toolbar">
+          <h2 style={{ margin: 0 }}>{seesAll ? t('pyEveryone') : t('pyMine')}</h2>
+          <input className="field" type="month" aria-label={t('pyMonth')} value={period} onChange={(e) => setPeriod(e.target.value)} />
+          {isAdmin && (
+            <button
+              className="btn btn-primary"
+              style={{ marginInlineStart: 'auto' }}
+              onClick={() => {
+                if (state.payrollRuns.some((run) => run.period === period) && !window.confirm(t('prAlreadyRun'))) return
+                runPayroll(period)
+              }}
+            >
+              {t('pySave')}
+            </button>
+          )}
+        </div>
+        <p className="muted">{t('pyHelp')}</p>
+
+        {myStatement && <StatementCard s={myStatement} currency={currency} t={t} />}
+
+        {seesAll && statements.length > 0 && (
+          <div>
+            <PayHead t={t} />
+            {statements.map(({ worker, s }) => (
+              <PersonRow key={worker.id} name={worker.name} s={s} currency={currency} t={t} />
+            ))}
+          </div>
+        )}
+        {seesAll && !statements.length && <div className="empty">{t('prNoWorkers')}</div>}
+      </section>
+
+      {seesAll && (
+        <details className="panel panel-pad">
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{t('pyAdvanceTitle')}</summary>
           <form
             className="toolbar"
+            style={{ marginTop: 12 }}
             onSubmit={(e) => {
               e.preventDefault()
               giveAdvance(advance.workerId, advance.amount, advance.date, '')
@@ -78,190 +247,51 @@ export function Payroll() {
             }}
           >
             <select className="select" required value={advance.workerId} onChange={(e) => setAdvance({ ...advance, workerId: e.target.value })}>
-              <option value="">Worker</option>
+              <option value="">{t('colWorker')}</option>
               {workers.map((worker) => (
                 <option key={worker.id} value={worker.id}>{worker.name}</option>
               ))}
             </select>
-            <input className="field" type="number" min={1} required placeholder="Amount" value={advance.amount || ''} onChange={(e) => setAdvance({ ...advance, amount: Number(e.target.value) })} />
+            <input className="field" type="number" min={1} required placeholder={t('colAmount')} value={advance.amount || ''} onChange={(e) => setAdvance({ ...advance, amount: Number(e.target.value) })} />
             <input className="field" type="date" required value={advance.date} onChange={(e) => setAdvance({ ...advance, date: e.target.value })} />
-            <button className="btn btn-primary" type="submit">Give advance</button>
+            <button className="btn btn-primary" type="submit">{t('prGiveAdvance')}</button>
           </form>
-        ) : (
-          <p className="muted">Only an admin or supervisor can record an advance.</p>
-        )}
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Worker</th>
-                <th>Amount</th>
-                <th>Payroll</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.advances.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.date}</td>
-                  <td>{state.workers.find((worker) => worker.id === item.workerId)?.name}</td>
-                  <td>{item.amount}</td>
-                  <td>{item.payrollRunId ? 'Deducted' : 'Open'}</td>
-                </tr>
-              ))}
-              {!state.advances.length && (
-                <tr>
-                  <td colSpan={4} className="empty">No advances yet</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="panel panel-pad">
-        <div className="toolbar">
-          <h2 style={{ margin: 0 }}>What each worker takes</h2>
-          <input className="field" type="month" value={period} onChange={(e) => setPeriod(e.target.value)} />
-          {capability === 'admin' && (
-            <button className="btn btn-primary" onClick={() => runPayroll(period)}>Run payroll</button>
-          )}
-        </div>
-        <p className="muted">Monthly salary for {period}, plus accepted bonuses, minus accepted penalties and advances. Rejected tasks stay listed so you can see they were not counted.</p>
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Worker</th>
-                <th>Monthly salary</th>
-                <th>Days present</th>
-                <th>Bonus</th>
-                <th>Penalty</th>
-                <th>Advance</th>
-                <th>Will take</th>
-              </tr>
-            </thead>
-            <tbody>
-              {salaries.map((line) => (
-                <Fragment key={line.worker.id}>
-                  <tr>
-                    <td style={{ fontWeight: 700 }}>{line.worker.name}</td>
-                    <td>{formatEGP(line.monthly, currency)}</td>
-                    <td>{line.days}</td>
-                    <td>{formatEGP(line.bonus, currency)}</td>
-                    <td>{formatEGP(line.penalty, currency)}</td>
-                    <td>{formatEGP(line.advance, currency)}</td>
-                    <td style={{ fontWeight: 700 }}>{formatEGP(line.net, currency)}</td>
-                  </tr>
-                  <tr>
-                    <td colSpan={7}>
-                      <strong>{line.worker.name} — where the bonus and penalty came from</strong>
-                      <AdjustmentDetail items={line.adjustments} currency={currency} />
-                    </td>
-                  </tr>
-                </Fragment>
-              ))}
-              {!salaries.length && (
-                <tr>
-                  <td colSpan={7} className="empty">No workers yet. Add a monthly salary on Workers.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="panel panel-pad">
-        <div className="toolbar">
-          <h2 style={{ margin: 0 }}>Attendance</h2>
-          <input className="field" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-        </div>
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Worker</th>
-                <th>Monthly salary</th>
-                <th>Present</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.workers.filter((worker) => worker.active).map((worker) => {
-                const mark = state.attendance.find((entry) => entry.workerId === worker.id && entry.day === day)
-                return (
-                  <tr key={worker.id}>
-                    <td>{worker.name}</td>
-                    <td>{worker.monthlySalary ?? 0}</td>
-                    <td>
-                      <input
-                        type="checkbox"
-                        disabled={!canMark}
-                        checked={!!mark?.present}
-                        onChange={(e) => markAttendance(worker.id, day, e.target.checked)}
-                      />
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      {state.payrollRuns.map((run) => (
-        <section className="panel panel-pad" key={run.id}>
-          <div className="toolbar">
-            <h2 style={{ margin: 0 }}>{run.period}</h2>
-            <span className="muted">{new Date(run.createdAt).toLocaleString()}</span>
-            {capability === 'admin' && (
-              <button
-                className="btn btn-danger btn-sm"
-                style={{ marginLeft: 'auto' }}
-                onClick={() => {
-                  if (window.confirm(`Remove the payroll saved for ${run.period}?`)) removePayrollRun(run.id)
-                }}
-              >
-                Remove
-              </button>
-            )}
+          <p className="muted">{t('pyAdvanceNote')}</p>
+        </details>
+      )}
+
+      {runs.length > 0 && (
+        <details className="panel panel-pad">
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{t('pySaved')} ({runs.length})</summary>
+          <div className="stack" style={{ marginTop: 12 }}>
+            {runs.map((run) => (
+              <div key={run.id}>
+                <div className="toolbar">
+                  <h3 style={{ margin: 0 }}>{run.period}</h3>
+                  <span className="muted">{new Date(run.createdAt).toLocaleDateString()}</span>
+                  {isAdmin && (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      style={{ marginInlineStart: 'auto' }}
+                      onClick={() => {
+                        if (window.confirm(`${t('prConfirmRemove')} ${run.period}?`)) removePayrollRun(run.id)
+                      }}
+                    >
+                      {t('remove')}
+                    </button>
+                  )}
+                </div>
+                {seesAll && <PayHead t={t} />}
+                {run.lines.filter((line) => visibleWorker(line.workerId)).map((line) => {
+                  const name = state.workers.find((worker) => worker.id === line.workerId)?.name ?? '—'
+                  const withTasks = { ...line, adjustments: line.adjustments ?? workerPayrollAdjustments(state.tasks, line.workerId, run.period) }
+                  return <PersonRow key={line.workerId} name={name} s={fromLine(withTasks)} currency={currency} t={t} />
+                })}
+              </div>
+            ))}
           </div>
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Worker</th>
-                <th>Days</th>
-                <th>Monthly salary</th>
-                <th>Bonus</th>
-                <th>Penalty</th>
-                <th>Advance</th>
-                <th>Net</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.lines.map((line) => {
-                const name = state.workers.find((worker) => worker.id === line.workerId)?.name
-                const adjustments = line.adjustments ?? workerPayrollAdjustments(state.tasks, line.workerId, run.period)
-                return (
-                  <Fragment key={line.workerId}>
-                    <tr>
-                      <td>{name}</td>
-                      <td>{line.days}</td>
-                      <td>{line.wage}</td>
-                      <td>{line.bonus}</td>
-                      <td>{line.penalty}</td>
-                      <td>{line.advance ?? 0}</td>
-                      <td>{line.net}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan={7}>
-                        <strong>{name} — where the bonus and penalty came from</strong>
-                        <AdjustmentDetail items={adjustments} currency={currency} />
-                      </td>
-                    </tr>
-                  </Fragment>
-                )
-              })}
-            </tbody>
-          </table>
-        </section>
-      ))}
+        </details>
+      )}
     </div>
   )
 }

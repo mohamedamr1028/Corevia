@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+// Stock charts are switched off for now.
+// import {
+//   Bar,
+//   BarChart,
+//   CartesianGrid,
+//   ResponsiveContainer,
+//   Tooltip,
+//   XAxis,
+//   YAxis,
+// } from 'recharts'
 import { format, formatDistanceToNow } from 'date-fns'
 import { useApp } from '../store/AppContext'
-import { formatEGP, inProgressOpenedAt, inventoryValue, isLowStock, openDuration, statusLabel, taskAssignees, taskHasStarted } from '../lib/utils'
+// import { formatEGP, inventoryValue, isLowStock } from '../lib/utils'
+import { inProgressOpenedAt, openDuration, statusLabel, taskAssignees, taskHasStarted } from '../lib/utils'
 
 export function Dashboard() {
-  const { state, currentUser, capability, balanceOf, language } = useApp()
+  const { state, currentUser, capability, language } = useApp()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -22,7 +24,7 @@ export function Dashboard() {
   }, [])
   const openAlerts = state.alerts.filter((a) => !a.resolved)
   const highAlerts = openAlerts.filter((a) => a.severity === 'high')
-  const lowItems = state.items.filter((i) => isLowStock(i, state.transactions))
+  // const lowItems = state.items.filter((i) => isLowStock(i, state.transactions))
   const myWorker = state.workers.find((w) => w.userId === currentUser?.id)
   const myTasks = state.tasks.filter((t) => {
     if (capability === 'worker')
@@ -35,12 +37,12 @@ export function Dashboard() {
     if (capability === 'worker') return !!myWorker && taskAssignees(t).includes(myWorker.id)
     return true
   })
-  const value = inventoryValue(state.items, state.transactions)
+  // const value = inventoryValue(state.items, state.transactions)
 
-  const movementChart = ['receipt', 'issue', 'return', 'adjustment'].map((type) => ({
-    type,
-    count: state.transactions.filter((t) => t.type === type).length,
-  }))
+  // const movementChart = ['receipt', 'issue', 'return', 'adjustment'].map((type) => ({
+  //   type,
+  //   count: state.transactions.filter((t) => t.type === type).length,
+  // }))
 
   return (
     <div className="stack">
@@ -64,6 +66,7 @@ export function Dashboard() {
           <div className="label">Overdue tasks</div>
           <div className="value">{overdue.length}</div>
         </div>
+        {/* Low stock items and Inventory value are switched off for now.
         <div className="stat-card danger">
           <div className="label">Low stock items</div>
           <div className="value">{lowItems.length}</div>
@@ -74,9 +77,10 @@ export function Dashboard() {
             {formatEGP(value, state.settings.currency)}
           </div>
         </div>
+        */}
       </div>
 
-      <div className="split">
+      <div className="stack">
         <section className="panel panel-pad">
           <div className="section-title">
             <h2>{capability === 'worker' ? 'My tasks' : 'Active tasks'}</h2>
@@ -147,6 +151,7 @@ export function Dashboard() {
           </div>
         </section>
 
+        {/* Low stock is switched off for now.
         <section className="panel panel-pad">
           <div className="section-title">
             <h2>Low stock</h2>
@@ -178,9 +183,11 @@ export function Dashboard() {
             {!lowItems.length && <div className="empty">All items above minimum</div>}
           </div>
         </section>
+        */}
       </div>
 
-      <div className="split">
+      <div className="stack">
+        {/* Stock movement mix is switched off for now.
         <section className="panel panel-pad">
           <div className="section-title">
             <h2>Stock movement mix</h2>
@@ -197,6 +204,7 @@ export function Dashboard() {
             </ResponsiveContainer>
           </div>
         </section>
+        */}
 
         <section className="panel panel-pad">
           <div className="section-title">

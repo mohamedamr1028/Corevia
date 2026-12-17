@@ -1,5 +1,5 @@
 {
-  "name": "corevia",
+  "name": "corevia-factory",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -31,5 +31,5 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   },
-  "description": "Corevia Energy — operations for tasks, stock, production, and service visits."
+  "description": "Corevia-Factory — operations for tasks, stock, production, and service visits."
 }

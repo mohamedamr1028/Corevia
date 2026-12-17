@@ -17,6 +17,7 @@ const lists = [
   'attendance',
   'payrollRuns',
   'advances',
+  'expenses',
   'serials',
   'leads',
   'supplyRequests',
