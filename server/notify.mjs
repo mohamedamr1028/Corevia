@@ -82,9 +82,76 @@ export function buildMessage({ kind, worker, task, state, actorName }) {
   } else {
     lines.push('▶️ عند البدء في العمل افتح الموقع وحوّل حالة المهمة إلى «قيد التنفيذ».')
   }
+  if (task.dueDate && (bonus > 0 || penalty > 0)) {
+    const who = managerId && !iAmManager ? `${names.get(managerId) || 'المسؤول'} ` : ''
+    lines.push(`✅ ${who ? `${who}هو من يحوّل` : 'وعند الانتهاء حوّل'} المهمة إلى «تم» قبل موعد التسليم${bonus > 0 ? ' لتحصل على المكافأة' : ''}${penalty > 0 ? `${bonus > 0 ? '، وحتى لا يُطبَّق الخصم' : ' حتى لا يُطبَّق الخصم'}` : ''}.`)
+  } else if (task.dueDate) {
+    lines.push('✅ لا تنسَ تحويل المهمة إلى «تم» قبل موعد التسليم.')
+  }
   if (link) lines.push(link.trim())
   if (actorName) lines.push(`— ${actorName}`)
   return lines.join('\n')
+}
+
+// ---------- reminder shortly before the due date
+
+/** How long before the due date the reminder goes out. */
+export const REMINDER_HOURS = 3
+
+/** The reminder one worker receives for a task that is still open and close to its due date. */
+export function buildReminder({ worker, task, state }) {
+  const names = new Map((state.workers || []).map((item) => [item.id, item.name]))
+  const timeZone = state.settings?.timezone
+  const currency = currencyWord(state.settings?.currency)
+  const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
+  const assigned = assigneesOf(task)
+  const managerId = assigned.length > 1 ? task.managerId : undefined
+  const iAmManager = !!managerId && managerId === worker.id
+  const minutes = Math.max(1, Math.round((new Date(task.dueDate).getTime() - Date.now()) / 60000))
+  const left = minutes >= 90 ? (Math.round(minutes / 60) === 2 ? 'ساعتين' : `${Math.round(minutes / 60).toLocaleString('ar-EG')} ساعات`) : `${minutes.toLocaleString('ar-EG')} دقيقة`
+
+  const lines = [`تذكير ⏰ ${worker.name}`, `اقترب موعد تسليم المهمة «${task.title}»`, `⏳ المتبقي: حوالي ${left} (${formatWhen(task.dueDate, timeZone)})`]
+  if (task.status === 'todo') {
+    lines.push(managerId && !iAmManager ? `▶️ المهمة لم تبدأ بعد. ${names.get(managerId) || 'المسؤول'} هو من يحوّلها إلى «قيد التنفيذ».` : '▶️ المهمة لم تبدأ بعد، حوّلها إلى «قيد التنفيذ» عند البدء.')
+  } else if (task.status === 'blocked') {
+    lines.push('⛔ المهمة متوقفة حالياً. أبلغ الإدارة إن كنت تحتاج مساعدة.')
+  }
+  const bonus = amountFor(task.bonuses, worker.id)
+  const penalty = amountFor(task.penalties, worker.id)
+  if (bonus > 0) lines.push(`🎁 مكافأتك: ${money(bonus)} ${currency} إذا أنجزتها قبل الموعد`)
+  if (penalty > 0) lines.push(`⚠️ خصم: ${money(penalty)} ${currency} إذا تأخرت`)
+  const who = managerId && !iAmManager ? `${names.get(managerId) || 'المسؤول'} هو من يحوّل` : 'حوّل'
+  lines.push(`✅ ${who} المهمة إلى «تم» قبل الموعد${bonus > 0 || penalty > 0 ? ' حتى تُحسب المكافأة ولا يُطبَّق الخصم' : ''}.`)
+  if (appUrl) lines.push(`🔗 ${appUrl}/tasks`)
+  return lines.join('\n')
+}
+
+/**
+ * Reminders that are due now. `sent` is a Set of "taskId|dueDate" keys already handled; new keys are added to it,
+ * so moving a due date sends a fresh reminder. A task assigned only just before its deadline is marked without a message.
+ */
+export function planReminders(state, sent, now = Date.now()) {
+  if (!state || state.settings?.notifyTasks === false) return []
+  const workers = new Map((state.workers || []).map((worker) => [worker.id, worker]))
+  const jobs = []
+  for (const task of state.tasks || []) {
+    if (!isOpen(task) || !task.dueDate) continue
+    const due = new Date(task.dueDate).getTime()
+    if (Number.isNaN(due) || due <= now || due - now > REMINDER_HOURS * 3600000) continue
+    if (task.startDate && new Date(task.startDate).getTime() > now) continue
+    const key = `${task.id}|${task.dueDate}`
+    if (sent.has(key)) continue
+    sent.add(key)
+    const created = new Date(task.createdAt).getTime()
+    if (!Number.isNaN(created) && now - created < 30 * 60000) continue
+    for (const id of assigneesOf(task)) {
+      const worker = workers.get(id)
+      const phone = worker && worker.active !== false ? normalizePhone(worker.phone) : ''
+      if (!phone) continue
+      jobs.push({ phone, workerId: id, taskId: task.id, message: buildReminder({ worker, task, state }) })
+    }
+  }
+  return jobs
 }
 
 const MAX_PER_SAVE = 15
@@ -186,6 +253,21 @@ export function notifyTaskChanges(before, after, actor) {
     return jobs.length
   } catch (error) {
     console.warn(`WhatsApp: could not prepare task messages: ${error.message}`)
+    return 0
+  }
+}
+
+/** Called on a timer. Queues the reminders that are due; returns how many were queued. */
+export function sendDueReminders(state, sent) {
+  try {
+    const jobs = planReminders(state, sent)
+    if (jobs.length && configured()) {
+      queue.push(...jobs)
+      void drain()
+    }
+    return jobs.length
+  } catch (error) {
+    console.warn(`WhatsApp: could not prepare reminders: ${error.message}`)
     return 0
   }
 }

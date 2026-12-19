@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { checkPassword, hashPasswords, mergeFor, viewFor } from './privacy.mjs'
-import { notifyTaskChanges } from './notify.mjs'
+import { notifyTaskChanges, sendDueReminders } from './notify.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dist = join(root, 'dist')
@@ -326,3 +326,24 @@ const host = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
 server.listen(port, host, () => {
   console.log(`Corevia ready at http://${host}:${port}`)
 })
+
+// Every few minutes, remind workers whose open tasks are close to their due date. Which reminders went out is kept
+// in the database so a restart or deploy does not send them twice.
+function checkReminders() {
+  try {
+    const row = readState.get()
+    if (!row) return
+    const stored = db.prepare("SELECT value FROM meta WHERE key = 'reminders_sent'").get()
+    const sent = new Set(stored ? JSON.parse(stored.value) : [])
+    const before = sent.size
+    sendDueReminders(JSON.parse(row.json), sent)
+    // Keep only keys that can still matter (the list would otherwise grow for ever).
+    const keys = [...sent].slice(-2000)
+    if (sent.size !== before) db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('reminders_sent', JSON.stringify(keys))
+  } catch (error) {
+    console.warn(`Reminder check failed: ${error.message}`)
+  }
+}
+setTimeout(checkReminders, 30 * 1000)
+setInterval(checkReminders, 5 * 60 * 1000)
+
