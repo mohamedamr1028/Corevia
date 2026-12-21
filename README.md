@@ -52,7 +52,7 @@ React · TypeScript · Vite · React Router · Recharts · localStorage persiste
 
 When an admin assigns a task, or reassigns it, every worker involved gets an Arabic WhatsApp message. It has the task, the deadline, their own bonus and penalty only, who the manager is, and a request to set the task to "In progress" on the website. Nobody has to reply. Workers need a phone number on the Workers screen. Turn it on or off under Settings.
 
-Messages go out through Corevia-Bot. Set these on this Railway service:
+Messages go out through the sender in `notifier/` (or Corevia-Bot, which accepts the same request). They are saved first and retried for up to 24 hours while the sender is offline. Set these on this Railway service:
 
 - `WHATSAPP_NOTIFY_URL` — the bot's address plus `/api/notify`
 - `WHATSAPP_NOTIFY_KEY` — a long random secret, the same value as `NOTIFY_API_KEY` on the bot

@@ -148,7 +148,7 @@ export function planReminders(state, sent, now = Date.now()) {
       const worker = workers.get(id)
       const phone = worker && worker.active !== false ? normalizePhone(worker.phone) : ''
       if (!phone) continue
-      jobs.push({ phone, workerId: id, taskId: task.id, message: buildReminder({ worker, task, state }) })
+      jobs.push({ phone, workerId: id, taskId: task.id, expiresAt: due, message: buildReminder({ worker, task, state }) })
     }
   }
   return jobs
@@ -263,11 +263,30 @@ export function planExpenseRequests(before, after, actor) {
   })
 }
 
-// ---------- sending: one at a time, a short gap between messages, a few retries, never blocks a save
+// ---------- sending: saved to an outbox first, so a sender that is offline delays a message instead of losing it
 
-const queue = []
+const KEEP_HOURS = 24
+const WAITS = [3000, 15000, 60000, 300000]
+
+let outbox = null
 let running = false
 let warned = false
+
+/** Give the module the database. Messages still waiting from before a restart are picked up again. */
+export function useOutbox(db, { every = 15000 } = {}) {
+  db.exec(`CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, message TEXT NOT NULL, worker_id TEXT,
+    expires_at INTEGER NOT NULL, next_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0
+  )`)
+  outbox = {
+    add: db.prepare('INSERT INTO outbox (phone, message, worker_id, expires_at) VALUES (?, ?, ?, ?)'),
+    drop: db.prepare('DELETE FROM outbox WHERE id = ?'),
+    expire: db.prepare('DELETE FROM outbox WHERE expires_at <= ?'),
+    next: db.prepare('SELECT * FROM outbox WHERE next_at <= ? ORDER BY id LIMIT 1'),
+    later: db.prepare('UPDATE outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?'),
+  }
+  setInterval(() => void drain(), every).unref()
+}
 
 function configured() {
   const url = process.env.WHATSAPP_NOTIFY_URL
@@ -282,33 +301,46 @@ function configured() {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function deliver(job, settings) {
-  const res = await fetch(settings.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-notify-key': settings.key },
-    body: JSON.stringify({ phone: job.phone, message: job.message }),
-    signal: AbortSignal.timeout(30000),
-  })
-  if (!res.ok) throw new Error(`bot answered ${res.status}`)
+function enqueue(jobs) {
+  if (!outbox) return
+  for (const job of jobs) {
+    outbox.add.run(job.phone, job.message, job.workerId ?? null, job.expiresAt ?? Date.now() + KEEP_HOURS * 3600000)
+  }
+  void drain()
 }
 
 async function drain() {
-  if (running) return
+  if (running || !outbox) return
+  const settings = configured()
+  if (!settings) return
   running = true
   try {
-    while (queue.length) {
-      const job = queue.shift()
-      const settings = configured()
-      if (!settings) continue
-      for (const wait of [0, 3000, 15000, 60000]) {
-        if (wait) await pause(wait)
-        try {
-          await deliver(job, settings)
-          console.log(`WhatsApp: message sent about worker ${job.workerId}`)
-          break
-        } catch (error) {
-          if (wait === 60000) console.warn(`WhatsApp: gave up on worker ${job.workerId}: ${error.message}`)
-        }
+    for (;;) {
+      outbox.expire.run(Date.now())
+      const row = outbox.next.get(Date.now())
+      if (!row) break
+      let status = 0
+      try {
+        const res = await fetch(settings.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-notify-key': settings.key },
+          body: JSON.stringify({ phone: row.phone, message: row.message }),
+          signal: AbortSignal.timeout(30000),
+        })
+        status = res.status
+      } catch {
+        status = 0
+      }
+      if (status >= 200 && status < 300) {
+        outbox.drop.run(row.id)
+        console.log(`WhatsApp: message sent about worker ${row.worker_id}`)
+      } else if (status === 400) {
+        // The sender says this number or message can never go out, so trying again would not help.
+        outbox.drop.run(row.id)
+        console.warn(`WhatsApp: message about worker ${row.worker_id} was refused`)
+      } else {
+        outbox.later.run(Date.now() + WAITS[Math.min(row.attempts, WAITS.length - 1)], row.id)
+        console.warn(`WhatsApp: sender not ready (${status || 'no answer'}), will retry`)
       }
       await pause(1500)
     }
@@ -321,8 +353,7 @@ export function notifyTaskChanges(before, after, actor) {
   try {
     const jobs = [...planNotifications(before, after, actor), ...planAdvanceRequests(before, after), ...planSupplyRequests(before, after, actor), ...planExpenseRequests(before, after, actor)]
     if (!jobs.length || !configured()) return jobs.length
-    queue.push(...jobs)
-    void drain()
+    enqueue(jobs)
     return jobs.length
   } catch (error) {
     console.warn(`WhatsApp: could not prepare task messages: ${error.message}`)
@@ -334,13 +365,16 @@ export function notifyTaskChanges(before, after, actor) {
 export function sendDueReminders(state, sent) {
   try {
     const jobs = planReminders(state, sent)
-    if (jobs.length && configured()) {
-      queue.push(...jobs)
-      void drain()
-    }
+    if (jobs.length && configured()) enqueue(jobs)
     return jobs.length
   } catch (error) {
     console.warn(`WhatsApp: could not prepare reminders: ${error.message}`)
     return 0
   }
+}
+
+/** Every staff and CEO number, so the sales bot can tell them apart from customers. */
+export function staffPhones(state) {
+  const workers = (state?.workers || []).filter((worker) => worker.active !== false).map((worker) => normalizePhone(worker.phone))
+  return [...new Set([...workers, ...ceoPhones(state?.settings)].filter(Boolean))]
 }

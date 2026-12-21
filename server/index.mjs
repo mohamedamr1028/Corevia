@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { checkPassword, hashPasswords, mergeFor, viewFor } from './privacy.mjs'
-import { notifyTaskChanges, sendDueReminders } from './notify.mjs'
+import { notifyTaskChanges, sendDueReminders, staffPhones, useOutbox } from './notify.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dist = join(root, 'dist')
@@ -29,6 +29,8 @@ if (!columns.some((column) => column.name === 'revision')) {
 if (!columns.some((column) => column.name === 'data_version')) {
   db.exec('ALTER TABLE app_state ADD COLUMN data_version INTEGER NOT NULL DEFAULT 0')
 }
+
+useOutbox(db)
 
 const readState = db.prepare('SELECT json, revision, data_version FROM app_state WHERE id = 1')
 const writeState = db.prepare(`
@@ -207,6 +209,19 @@ function serveApp(req, res) {
 
 const server = createServer((req, res) => {
   const url = req.url || '/'
+
+  // The sales bot asks which numbers are staff. Same shared key as the message sender.
+  if (url === '/api/staff-numbers' && req.method === 'GET') {
+    const expected = Buffer.from(process.env.WHATSAPP_NOTIFY_KEY || '')
+    const given = Buffer.from(String(req.headers['x-notify-key'] || ''))
+    if (!expected.length || expected.length !== given.length || !timingSafeEqual(expected, given)) {
+      json(res, 401, { error: 'Unauthorized' })
+      return
+    }
+    const row = readState.get()
+    json(res, 200, { phones: row ? staffPhones(JSON.parse(row.json)) : [] })
+    return
+  }
 
   if (url === '/api/login' && req.method === 'POST') {
     void (async () => {
