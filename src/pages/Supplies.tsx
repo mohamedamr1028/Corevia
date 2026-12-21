@@ -4,27 +4,51 @@ import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
 
 export function Supplies() {
-  const { state, capability, decideSupply, language } = useApp()
+  const { state, currentUser, capability, decideSupply, requestSupply, removeSupply, language } = useApp()
   const t = (key: string) => translate(language, key)
   const isAdmin = capability === 'admin'
+  const isSupervisor = capability === 'supervisor'
   const [assignees, setAssignees] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const [form, setForm] = useState({ name: '', quantity: '', note: '' })
   const people = state.workers.filter((worker) => worker.active)
   const requests = [...state.supplyRequests].sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))
 
   return (
     <div className="stack">
+      {capability !== 'viewer' && (
+        <section className="panel panel-pad">
+          <h2 style={{ marginTop: 0 }}>{t('spNew')}</h2>
+          <p className="muted">{t('spIntro')}</p>
+          <form
+            className="toolbar"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const message = requestSupply(form)
+              setError(message ? t(message) : '')
+              if (!message) setForm({ name: '', quantity: '', note: '' })
+            }}
+          >
+            <input className="field" required placeholder={t('supplyName')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input className="field" placeholder={t('supplyQty')} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            <input className="field" placeholder={t('spNote')} style={{ flex: 1, minWidth: 200 }} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <button className="btn btn-primary" type="submit">{t('spSend')}</button>
+          </form>
+          {error && <p className="alert-banner">{error}</p>}
+        </section>
+      )}
+
       <section className="panel">
         <div className="table-wrap">
           <table className="data">
             <thead>
               <tr>
-                <th>Missing</th>
-                <th>Quantity</th>
-                <th>From task</th>
-                <th>Reported by</th>
-                <th>When</th>
-                <th>Status</th>
+                <th>{t('spItem')}</th>
+                <th>{t('supplyQty')}</th>
+                <th>{t('spFrom')}</th>
+                <th>{t('spBy')}</th>
+                <th>{t('spWhen')}</th>
+                <th>{t('colStatus')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -34,25 +58,31 @@ export function Supplies() {
                 const assignee = state.workers.find((worker) => worker.id === request.assigneeId)?.name
                 return (
                   <tr key={request.id}>
-                    <td style={{ fontWeight: 700 }}>{request.name}</td>
+                    <td style={{ fontWeight: 700 }}>
+                      {request.name}
+                      {request.note && <div className="muted">{request.note}</div>}
+                    </td>
                     <td>{request.quantity || '—'}</td>
-                    <td>{request.taskTitle}</td>
+                    <td>{request.taskTitle || '—'}</td>
                     <td>{reporter}</td>
                     <td>{format(new Date(request.reportedAt), 'dd MMM HH:mm')}</td>
                     <td>
                       <span className={`badge ${request.status === 'approved' ? 'ok' : request.status === 'rejected' ? 'neutral' : ''}`}>
-                        {request.status === 'approved' ? `Approved${assignee ? ` · ${assignee}` : ''}` : request.status === 'rejected' ? 'Rejected' : 'Waiting'}
+                        {request.status === 'approved' ? `${t('avApproved')}${assignee ? ` · ${assignee}` : ''}` : request.status === 'rejected' ? t('avRejected') : t('avWaiting')}
                       </span>
                     </td>
                     <td>
-                      {isAdmin && request.status === 'pending' && (
+                      {!isAdmin && request.status === 'pending' && request.reportedBy === currentUser?.id && (
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeSupply(request.id)}>{t('avCancel')}</button>
+                      )}
+                      {(isAdmin || (isSupervisor && request.reportedBy !== currentUser?.id)) && request.status === 'pending' && (
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           <select
                             className="select"
                             value={assignees[request.id] ?? ''}
                             onChange={(e) => setAssignees({ ...assignees, [request.id]: e.target.value })}
                           >
-                            <option value="">Assign to</option>
+                            <option value="">{t('spAssign')}</option>
                             {people.map((worker) => (
                               <option key={worker.id} value={worker.id}>{worker.name}</option>
                             ))}
@@ -86,9 +116,9 @@ export function Supplies() {
             </tbody>
           </table>
         </div>
-        {!requests.length && <div className="empty">No missing supplies yet.</div>}
+        {!requests.length && <div className="empty">{t('spNone')}</div>}
       </section>
-      {error && <p className="alert-banner">{error}</p>}
+      {capability === 'viewer' && error && <p className="alert-banner">{error}</p>}
     </div>
   )
 }

@@ -73,8 +73,10 @@ export function viewFor(state, user) {
 
   const me = workerOf(state, user)
   const mine = (item) => !!me && item.workerId === me
+  const { ceoPhone: _c, ...settings } = state.settings || {}
   return {
     ...base,
+    settings,
     // Other people's pay stays on the server.
     workers: (state.workers || []).map((worker) => {
       if (worker.id === me) return worker
@@ -82,6 +84,7 @@ export function viewFor(state, user) {
       return rest
     }),
     advances: (state.advances || []).filter(mine),
+    payAdjustments: (state.payAdjustments || []).filter(mine),
     expenses: (state.expenses || []).filter(mine),
     attendance: (state.attendance || []).filter(mine),
     payrollRuns: (state.payrollRuns || [])
@@ -104,7 +107,7 @@ export function viewFor(state, user) {
 
 const DECISION_FIELDS = ['status', 'paidAt', 'paidBy', 'decidedBy', 'decidedAt', 'payrollRunId']
 
-function mergeExpenses(server, client, cap, me) {
+function mergeExpenses(server, client, cap, me, user) {
   const full = cap === 'supervisor'
   const clientById = new Map(client.map((item) => [item.id, item]))
   const serverIds = new Set(server.map((item) => item.id))
@@ -113,7 +116,7 @@ function mergeExpenses(server, client, cap, me) {
     const visible = full || item.workerId === me
     const sent = clientById.get(item.id)
     if (!visible || sent) {
-      out.push(item)
+      out.push(item.paidAt || item.payrollRunId ? item : decided(item, sent, cap, !!me && item.workerId === me, user, []))
       continue
     }
     // The browser dropped it. Only the person's own waiting, unpaid request can be taken back.
@@ -128,6 +131,55 @@ function mergeExpenses(server, client, cap, me) {
     out.push({ ...fresh, status: 'pending' })
   }
   return out
+}
+
+/**
+ * A supervisor may approve or reject a request that is still waiting and is not their own. Only the decision is
+ * taken from their browser; the amount and everything else stays as it is here.
+ */
+function decided(item, sent, cap, own, user, fields) {
+  if (cap !== 'supervisor' || own || item.status !== 'pending' || !['approved', 'rejected'].includes(sent?.status)) return item
+  const next = { ...item, decidedBy: user.id }
+  for (const field of ['status', 'decidedAt', 'updatedAt', ...fields]) if (sent[field] !== undefined) next[field] = sent[field]
+  return next
+}
+
+/** Workers may ask for an advance and take back a waiting request. Only an admin decides. */
+function mergeAdvances(server, client, cap, me, user) {
+  const sentById = new Map(client.map((item) => [item.id, item]))
+  const serverIds = new Set(server.map((item) => item.id))
+  const kept = server
+    .filter((item) => sentById.has(item.id) || !(item.workerId === me && item.status === 'pending'))
+    // The date moves to the day of approval, which decides the month that deducts it.
+    .map((item) => decided(item, sentById.get(item.id), cap, !!me && item.workerId === me, user, ['date']))
+  let waiting = kept.some((item) => item.workerId === me && item.status === 'pending')
+  const added = []
+  for (const item of client) {
+    if (serverIds.has(item.id)) continue
+    // A supervisor may still record an advance directly.
+    if (cap === 'supervisor' && item.status !== 'pending') {
+      added.push(item)
+      continue
+    }
+    if (!me || item.workerId !== me || waiting || !(item.amount > 0) || cap === 'viewer') continue
+    waiting = true
+    const { decidedBy: _b, decidedAt: _a, payrollRunId: _p, ...fresh } = item
+    added.push({ ...fresh, status: 'pending', requestedBy: user.id })
+  }
+  return [...added, ...kept]
+}
+
+/** The same rule for supply requests: add your own, take back your own while it waits. */
+function mergeSupplies(server, client, cap, user) {
+  const sentById = new Map(client.map((item) => [item.id, item]))
+  const serverIds = new Set(server.map((item) => item.id))
+  const kept = server
+    .filter((item) => sentById.has(item.id) || !(item.reportedBy === user.id && item.status === 'pending'))
+    .map((item) => decided(item, sentById.get(item.id), cap, item.reportedBy === user.id, user, ['assigneeId', 'assignedTaskId']))
+  const added = client
+    .filter((item) => !serverIds.has(item.id) && cap !== 'viewer')
+    .map(({ decidedBy: _b, decidedAt: _a, assigneeId: _w, assignedTaskId: _t, ...item }) => ({ ...item, reportedBy: user.id, status: 'pending' }))
+  return [...added, ...kept]
 }
 
 function mergeTasks(server, client, me) {
@@ -188,12 +240,14 @@ export function mergeFor(server, client, user) {
     customRoles: server.customRoles,
     settings: server.settings,
     payrollRuns: server.payrollRuns,
-    expenses: mergeExpenses(server.expenses || [], client.expenses || [], cap, me),
+    payAdjustments: server.payAdjustments,
+    expenses: mergeExpenses(server.expenses || [], client.expenses || [], cap, me, user),
+    advances: mergeAdvances(server.advances || [], client.advances || [], cap, me, user),
+    supplyRequests: mergeSupplies(server.supplyRequests || [], client.supplyRequests || [], cap, user),
     tasks: cap === 'supervisor' ? client.tasks : mergeTasks(server.tasks || [], client.tasks || [], me),
   }
   if (cap !== 'supervisor') {
     merged.workers = server.workers
-    merged.advances = server.advances
     merged.attendance = server.attendance
     const hidden = (server.audit || []).filter((entry) => hiddenAudit(entry, user.id))
     merged.audit = [...(client.audit || []), ...hidden]

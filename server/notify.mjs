@@ -190,6 +190,79 @@ export function planNotifications(before, after, actor) {
   return jobs
 }
 
+// ---------- salary advance requests
+
+/** Every CEO number in the setting, which may hold several separated by commas. */
+function ceoPhones(settings) {
+  const parts = String(settings?.ceoPhone ?? '').split(/[,،;\n]/)
+  return [...new Set(parts.map(normalizePhone).filter(Boolean))]
+}
+
+/** Tell the CEO about each advance a worker has just asked for. */
+export function planAdvanceRequests(before, after) {
+  if (!before || !after) return []
+  const phones = ceoPhones(after.settings)
+  if (!phones.length) return []
+  const known = new Set((before.advances || []).map((item) => item.id))
+  const fresh = (after.advances || []).filter((item) => item.status === 'pending' && !known.has(item.id))
+  if (fresh.length > MAX_PER_SAVE) return []
+  const currency = currencyWord(after.settings?.currency)
+  const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
+  return fresh.flatMap((item) => {
+    const worker = (after.workers || []).find((entry) => entry.id === item.workerId)
+    const lines = ['💰 طلب سلفة جديد', `👤 ${worker?.name ?? '—'}`, `المبلغ: ${money(item.amount)} ${currency}`]
+    if (worker?.monthlySalary) lines.push(`الراتب الشهري: ${money(worker.monthlySalary)} ${currency}`)
+    if (item.note) lines.push(`📝 السبب: ${String(item.note).slice(0, 200)}`)
+    lines.push('', 'للموافقة أو الرفض افتح الموقع.')
+    if (appUrl) lines.push(`🔗 ${appUrl}/advances`)
+    return phones.map((phone) => ({ phone, workerId: item.workerId, message: lines.join('\n') }))
+  })
+}
+
+// ---------- supply requests
+
+/** Tell the CEO about newly asked supplies, all from one save in one message. */
+export function planSupplyRequests(before, after, actor) {
+  if (!before || !after || actor?.role === 'admin') return []
+  const phones = ceoPhones(after.settings)
+  if (!phones.length) return []
+  const known = new Set((before.supplyRequests || []).map((item) => item.id))
+  const fresh = (after.supplyRequests || []).filter((item) => item.status === 'pending' && !known.has(item.id))
+  if (!fresh.length || fresh.length > MAX_PER_SAVE) return []
+  const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
+  const lines = ['📦 طلب خامات جديد', `👤 ${actor?.name ?? '—'}`]
+  for (const item of fresh) {
+    lines.push('', `• ${String(item.name).slice(0, 100)}${item.quantity ? ` — الكمية: ${String(item.quantity).slice(0, 40)}` : ''}`)
+    if (item.taskTitle) lines.push(`📋 من المهمة: ${String(item.taskTitle).slice(0, 100)}`)
+    if (item.note) lines.push(`📝 ${String(item.note).slice(0, 100)}`)
+  }
+  lines.push('', 'للموافقة أو الرفض افتح الموقع.')
+  if (appUrl) lines.push(`🔗 ${appUrl}/supplies`)
+  return phones.map((phone) => ({ phone, workerId: actor?.id, message: lines.join('\n').slice(0, 3000) }))
+}
+
+// ---------- expenses
+
+/** Tell the CEO about each newly added expense that waits for a decision. */
+export function planExpenseRequests(before, after, actor) {
+  if (!before || !after || actor?.role === 'admin') return []
+  const phones = ceoPhones(after.settings)
+  if (!phones.length) return []
+  const known = new Set((before.expenses || []).map((item) => item.id))
+  const fresh = (after.expenses || []).filter((item) => item.status === 'pending' && !known.has(item.id))
+  if (fresh.length > MAX_PER_SAVE) return []
+  const currency = currencyWord(after.settings?.currency)
+  const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
+  return fresh.flatMap((item) => {
+    const worker = (after.workers || []).find((entry) => entry.id === item.workerId)
+    const lines = ['🧾 مصروف جديد', `👤 ${worker?.name ?? '—'}`, `المبلغ: ${money(item.amount)} ${currency}`, `📅 التاريخ: ${item.date}`]
+    if (item.note) lines.push(`📝 البيان: ${String(item.note).slice(0, 200)}`)
+    lines.push('', 'للموافقة أو الرفض افتح الموقع.')
+    if (appUrl) lines.push(`🔗 ${appUrl}/expenses`)
+    return phones.map((phone) => ({ phone, workerId: item.workerId, message: lines.join('\n') }))
+  })
+}
+
 // ---------- sending: one at a time, a short gap between messages, a few retries, never blocks a save
 
 const queue = []
@@ -231,7 +304,7 @@ async function drain() {
         if (wait) await pause(wait)
         try {
           await deliver(job, settings)
-          console.log(`WhatsApp: task message sent to worker ${job.workerId}`)
+          console.log(`WhatsApp: message sent about worker ${job.workerId}`)
           break
         } catch (error) {
           if (wait === 60000) console.warn(`WhatsApp: gave up on worker ${job.workerId}: ${error.message}`)
@@ -246,7 +319,7 @@ async function drain() {
 
 export function notifyTaskChanges(before, after, actor) {
   try {
-    const jobs = planNotifications(before, after, actor)
+    const jobs = [...planNotifications(before, after, actor), ...planAdvanceRequests(before, after), ...planSupplyRequests(before, after, actor), ...planExpenseRequests(before, after, actor)]
     if (!jobs.length || !configured()) return jobs.length
     queue.push(...jobs)
     void drain()

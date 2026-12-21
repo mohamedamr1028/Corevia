@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useApp } from '../store/AppContext'
+import { normalizePhone } from '../lib/phone'
 
 export function Settings() {
   const { state, capability, updateSettings } = useApp()
@@ -87,6 +88,23 @@ export function Settings() {
               <option value="no">Do not send messages</option>
             </select>
           </div>
+          {isAdmin && (
+            <div className="full">
+              <label className="label">CEO WhatsApp numbers (told about salary advance, supply and expense requests)</label>
+              <input
+                className="field"
+                style={{ width: '100%' }}
+                inputMode="tel"
+                placeholder="01012345678, 01112345678"
+                value={form.ceoPhone ?? ''}
+                onChange={(e) => setForm({ ...form, ceoPhone: e.target.value })}
+              />
+              <div className="muted">Separate several numbers with commas.</div>
+              {(form.ceoPhone ?? '').split(/[,،;\n]/).some((part) => normalizePhone(part) === null) && (
+                <p className="alert-banner">One of these phone numbers is not valid. Example: 01012345678, 01112345678</p>
+              )}
+            </div>
+          )}
           {isAdmin && (
             <div className="full" style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button className="btn btn-primary" type="submit">

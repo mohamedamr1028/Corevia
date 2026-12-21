@@ -9,7 +9,10 @@ import {
 } from 'react'
 import { SEED } from '../data/seed'
 import { mergeLiveState } from '../lib/sync'
-import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, uid, workerPayrollAdjustments, workerPayrollExpenses } from '../lib/utils'
+import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, personAmount, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, uid, workerPayrollAdjustments, workerPayrollExpenses,
+  advancesDue,
+  directAdjustments,
+} from '../lib/utils'
 import { actsAs, canEditVisits } from '../lib/permissions'
 import type {
   Alert,
@@ -91,7 +94,7 @@ type AppContextValue = {
   addTaskAttachment: (taskId: string, dataUrl: string) => void
   raiseOverduePenalties: () => void
   archiveWeeklyDoneTasks: () => void
-  decideReward: (taskId: string, status: 'approved' | 'rejected', workerId?: string) => void
+  decideReward: (taskId: string, status: 'approved' | 'rejected', workerId?: string, kind?: 'bonus' | 'penalty', amount?: number) => void
   upsertRecipe: (recipe: Omit<Recipe, 'id'> & { id?: string }) => void
   releaseOrder: (orderId: string) => void
   createOrder: (recipeId: string, quantity: number) => void
@@ -104,6 +107,13 @@ type AppContextValue = {
   payInvoice: (id: string, amount: number) => void
   markAttendance: (workerId: string, day: string, present: boolean) => void
   giveAdvance: (workerId: string, amount: number, date: string, note: string) => void
+  requestAdvance: (amount: number, note: string) => string | null
+  decideAdvance: (id: string, status: 'approved' | 'rejected') => void
+  removeAdvance: (id: string) => void
+  addPayAdjustment: (input: { workerId: string; kind: 'bonus' | 'penalty'; amount: number; date: string; reason: string }) => void
+  removePayAdjustment: (id: string) => void
+  requestSupply: (input: { name: string; quantity: string; note: string }) => string | null
+  removeSupply: (id: string) => void
   addExpense: (input: { workerId?: string; amount: number; date: string; note: string }) => string | null
   decideExpense: (id: string, status: 'approved' | 'rejected') => void
   payExpense: (id: string) => void
@@ -227,6 +237,7 @@ function hydrate(parsed: AppState): AppState {
     attendance: parsed.attendance ?? [],
     payrollRuns: parsed.payrollRuns ?? [],
     advances: parsed.advances ?? [],
+    payAdjustments: parsed.payAdjustments ?? [],
     expenses: parsed.expenses ?? [],
     serials: parsed.serials ?? [],
     leads: parsed.leads ?? [],
@@ -906,9 +917,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
 
     decideSupply(requestId, decision, workerId) {
-      if (!currentUser || cap !== 'admin') return 'Only an admin can decide a supply'
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return 'Only an admin or supervisor can decide a supply'
       const request = state.supplyRequests.find((item) => item.id === requestId)
       if (!request || request.status !== 'pending') return 'This supply is already decided'
+      if (cap !== 'admin' && request.reportedBy === currentUser.id) return 'Someone else has to decide your own request'
       const worker = state.workers.find((item) => item.id === workerId && item.active)
       if (decision === 'approved' && !worker) return 'Choose who will handle this supply'
       setState((s) => {
@@ -924,7 +936,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             {
               id: assignedTaskId,
               title,
-              description: `Missing from “${current.taskTitle}”.`,
+              description: [current.taskTitle ? `Missing from “${current.taskTitle}”.` : 'Asked for on the supplies screen.', current.note ?? ''].filter(Boolean).join(' '),
               type: 'general',
               status: 'todo',
               assigneeIds: [worker.id],
@@ -934,7 +946,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               history: [
                 {
                   at,
-                  text: `Opened from missing supply on “${current.taskTitle}”`,
+                  text: current.taskTitle ? `Opened from missing supply on “${current.taskTitle}”` : 'Opened from a supply request',
                   userId: currentUser.id,
                 },
               ],
@@ -962,7 +974,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           currentUser.id,
           decision === 'approved' ? 'SUPPLY_APPROVE' : 'SUPPLY_REJECT',
           'supplies',
-          `${decision === 'approved' ? 'Assigned' : 'Rejected'} ${current.name} from “${current.taskTitle}”`,
+          `${decision === 'approved' ? 'Assigned' : 'Rejected'} ${current.name}${current.taskTitle ? ` from “${current.taskTitle}”` : ''}`,
         )
       })
       return null
@@ -1021,7 +1033,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
     },
 
-    decideReward(taskId, status, workerId) {
+    decideReward(taskId, status, workerId, kind, typed) {
       if (!currentUser || cap !== 'admin') return
       setState((s) => {
         const tasks: Task[] = s.tasks.map((task): Task => {
@@ -1030,11 +1042,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const decidedAt = new Date().toISOString()
           if (workerId) {
             if (!decisions.some((item) => item.workerId === workerId && item.status === 'pending')) return task
-            const next = decisions.map((item) =>
-              item.workerId === workerId
-                ? { ...item, status, decidedBy: currentUser.id, decidedAt }
-                : item,
-            )
+            const raised = task.reward.kind
+            const chosen = status === 'approved' ? (kind ?? raised) : raised
+            const next = decisions.map((item) => {
+              if (item.workerId !== workerId) return item
+              const planned = personAmount(chosen === 'bonus' ? task.bonuses : task.penalties, workerId)
+              // The admin may approve a different amount from the one planned on the task.
+              const amount = status === 'approved' && typed && typed > 0 ? typed : chosen === raised ? (item.amount ?? task.reward!.amount) : planned
+              return { ...item, status, kind: chosen, amount, decidedBy: currentUser.id, decidedAt }
+            })
             const waiting = next.some((item) => item.status === 'pending')
             const anyApproved = next.some((item) => item.status === 'approved')
             const rewardStatus: TaskReward['status'] = waiting ? 'pending' : anyApproved ? 'approved' : 'rejected'
@@ -1052,7 +1068,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 ...task.history,
                 {
                   at: decidedAt,
-                  text: `Admin ${status} the ${task.reward.kind} for ${workerName}`,
+                  text: `Admin ${status} the ${chosen} for ${workerName}${status === 'approved' ? ` · ${next.find((item) => item.workerId === workerId)?.amount}` : ''}`,
                   userId: currentUser.id,
                 },
               ],
@@ -1392,7 +1408,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           {
             ...s,
             advances: [
-              { id: uid('adv'), workerId, amount, date, note: note.trim(), createdAt: new Date().toISOString() },
+              { id: uid('adv'), workerId, amount, date, note: note.trim(), status: 'approved', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
               ...s.advances,
             ],
           },
@@ -1402,6 +1418,159 @@ export function AppProvider({ children }: { children: ReactNode }) {
           `Salary advance ${amount}`,
         ),
       )
+    },
+
+    addPayAdjustment({ workerId, kind, amount, date, reason }) {
+      if (!currentUser || cap !== 'admin' || !workerId || !(amount > 0) || !date || !reason.trim()) return
+      const now = new Date().toISOString()
+      setState((s) =>
+        pushAudit(
+          {
+            ...s,
+            payAdjustments: [
+              { id: uid('adj'), workerId, kind, amount, date, reason: reason.trim(), createdBy: currentUser.id, createdAt: now, updatedAt: now },
+              ...s.payAdjustments,
+            ],
+          },
+          currentUser.id,
+          kind === 'bonus' ? 'BONUS' : 'PENALTY',
+          'payroll',
+          `${kind === 'bonus' ? 'Bonus' : 'Penalty'} ${amount} · ${reason.trim()}`,
+        ),
+      )
+    },
+
+    removePayAdjustment(id) {
+      if (!currentUser || cap !== 'admin') return
+      setState((s) => {
+        const item = s.payAdjustments.find((entry) => entry.id === id)
+        if (!item || item.payrollRunId) return s
+        return pushAudit(
+          { ...s, payAdjustments: s.payAdjustments.filter((entry) => entry.id !== id) },
+          currentUser.id,
+          'ADJUSTMENT_DELETE',
+          'payroll',
+          `Removed ${item.kind} ${item.amount}`,
+        )
+      })
+    },
+
+    requestAdvance(amount, note) {
+      if (!currentUser || cap === 'viewer') return 'exErrNotAllowed'
+      const own = state.workers.find((worker) => worker.userId === currentUser.id)
+      if (!own) return 'exErrNoWorker'
+      if (!(amount > 0)) return 'exErrAmount'
+      if (state.advances.some((item) => item.workerId === own.id && item.status === 'pending')) return 'avErrWaiting'
+      const now = new Date().toISOString()
+      setState((s) =>
+        pushAudit(
+          {
+            ...s,
+            advances: [
+              { id: uid('adv'), workerId: own.id, amount, date: now.slice(0, 10), note: note.trim(), status: 'pending', requestedBy: currentUser.id, createdAt: now, updatedAt: now },
+              ...s.advances,
+            ],
+          },
+          currentUser.id,
+          'ADVANCE_REQUEST',
+          'payroll',
+          `Asked for a salary advance ${amount}`,
+        ),
+      )
+      return null
+    },
+
+    decideAdvance(id, status) {
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
+      setState((s) => {
+        const item = s.advances.find((advance) => advance.id === id)
+        if (!item || item.status !== 'pending') return s
+        if (cap !== 'admin' && s.workers.find((worker) => worker.id === item.workerId)?.userId === currentUser.id) return s
+        const now = new Date().toISOString()
+        return pushAudit(
+          {
+            ...s,
+            advances: s.advances.map((advance) =>
+              advance.id === id
+                ? // The money is handed over when approved, so that day decides which month deducts it.
+                  { ...advance, status, date: status === 'approved' ? now.slice(0, 10) : advance.date, decidedBy: currentUser.id, decidedAt: now, updatedAt: now }
+                : advance,
+            ),
+          },
+          currentUser.id,
+          status === 'approved' ? 'ADVANCE_APPROVE' : 'ADVANCE_REJECT',
+          'payroll',
+          `Salary advance ${item.amount} ${status}`,
+        )
+      })
+    },
+
+    removeAdvance(id) {
+      if (!currentUser) return
+      setState((s) => {
+        const item = s.advances.find((advance) => advance.id === id)
+        const own = s.workers.find((worker) => worker.id === item?.workerId)?.userId === currentUser.id
+        if (!item || item.status !== 'pending' || !(own || cap === 'admin')) return s
+        return pushAudit(
+          { ...s, advances: s.advances.filter((advance) => advance.id !== id) },
+          currentUser.id,
+          'ADVANCE_DELETE',
+          'payroll',
+          `Removed salary advance request ${item.amount}`,
+        )
+      })
+    },
+
+    requestSupply({ name, quantity, note }) {
+      if (!currentUser || cap === 'viewer') return 'exErrNotAllowed'
+      const item = name.trim()
+      if (!item) return 'spErrName'
+      const duplicate = state.supplyRequests.some(
+        (request) => request.status === 'pending' && request.reportedBy === currentUser.id && request.name.toLowerCase() === item.toLowerCase(),
+      )
+      if (duplicate) return 'spErrDuplicate'
+      const now = new Date().toISOString()
+      setState((s) =>
+        pushAudit(
+          {
+            ...s,
+            supplyRequests: [
+              {
+                id: uid('sup'),
+                taskTitle: '',
+                name: item,
+                quantity: quantity.trim() || undefined,
+                note: note.trim() || undefined,
+                reportedBy: currentUser.id,
+                reportedAt: now,
+                status: 'pending',
+                updatedAt: now,
+              },
+              ...s.supplyRequests,
+            ],
+          },
+          currentUser.id,
+          'SUPPLY_REQUEST',
+          'supplies',
+          `Asked for ${item}`,
+        ),
+      )
+      return null
+    },
+
+    removeSupply(id) {
+      if (!currentUser) return
+      setState((s) => {
+        const request = s.supplyRequests.find((item) => item.id === id)
+        if (!request || request.status !== 'pending' || !(cap === 'admin' || request.reportedBy === currentUser.id)) return s
+        return pushAudit(
+          { ...s, supplyRequests: s.supplyRequests.filter((item) => item.id !== id) },
+          currentUser.id,
+          'SUPPLY_DELETE',
+          'supplies',
+          `Removed supply request ${request.name}`,
+        )
+      })
     },
 
     addExpense({ workerId, amount, date, note }) {
@@ -1433,11 +1602,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
 
     decideExpense(id, status) {
-      if (!currentUser || cap !== 'admin') return
+      if (!currentUser || !['admin', 'supervisor'].includes(cap)) return
       setState((s) => {
         const item = s.expenses.find((expense) => expense.id === id)
         // Once it is paid or settled in a payroll, the decision is final.
         if (!item || item.paidAt || item.payrollRunId) return s
+        // A supervisor only answers a waiting expense of someone else. Changing a decision stays with the admin.
+        if (cap !== 'admin' && (item.status !== 'pending' || s.workers.find((worker) => worker.id === item.workerId)?.userId === currentUser.id)) return s
         const now = new Date().toISOString()
         return pushAudit(
           {
@@ -1509,14 +1680,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setState((s) => {
         const appliedIds = new Set<string>()
         const expenseIds = new Set<string>()
+        const directIds = new Set<string>()
         const lines = s.workers.filter((worker) => worker.active).map((worker) => {
           const days = s.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
           const wage = worker.monthlySalary ?? 0
-          const adjustments = workerPayrollAdjustments(s.tasks, worker.id, period)
+          const direct = directAdjustments(s.payAdjustments, worker.id, period, true)
+          direct.forEach((item) => directIds.add(item.taskId))
+          const adjustments = [...workerPayrollAdjustments(s.tasks, worker.id, period), ...direct]
           const counted = adjustments.filter((item) => item.status === 'approved')
           const bonus = counted.filter((item) => item.kind === 'bonus').reduce((sum, item) => sum + item.amount, 0)
           const penalty = counted.filter((item) => item.kind === 'penalty').reduce((sum, item) => sum + item.amount, 0)
-          const open = s.advances.filter((advance) => advance.workerId === worker.id && !advance.payrollRunId && advance.date.startsWith(period))
+          const open = advancesDue(s.advances, s.payrollRuns, worker.id, period)
           open.forEach((advance) => appliedIds.add(advance.id))
           const advance = open.reduce((sum, item) => sum + item.amount, 0)
           const expenseItems = workerPayrollExpenses(s.expenses, worker.id, period)
@@ -1529,6 +1703,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           {
             ...s,
             payrollRuns: [run, ...s.payrollRuns],
+            payAdjustments: s.payAdjustments.map((item) => (directIds.has(item.id) ? { ...item, payrollRunId: run.id, updatedAt: new Date().toISOString() } : item)),
             advances: s.advances.map((item) => (appliedIds.has(item.id) ? { ...item, payrollRunId: run.id } : item)),
             expenses: s.expenses.map((item) => (expenseIds.has(item.id) ? { ...item, payrollRunId: run.id, updatedAt: new Date().toISOString() } : item)),
           },
@@ -1549,6 +1724,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           {
             ...s,
             payrollRuns: s.payrollRuns.filter((item) => item.id !== id),
+            payAdjustments: s.payAdjustments.map((item) => (item.payrollRunId === id ? { ...item, payrollRunId: undefined, updatedAt: new Date().toISOString() } : item)),
             advances: s.advances.map((item) => (item.payrollRunId === id ? { ...item, payrollRunId: undefined } : item)),
             expenses: s.expenses.map((item) => (item.payrollRunId === id ? { ...item, payrollRunId: undefined, updatedAt: new Date().toISOString() } : item)),
           },

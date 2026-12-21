@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
-import { formatEGP, workerPayrollAdjustments, workerPayrollExpenses } from '../lib/utils'
+import { advancesDue, directAdjustments, formatEGP, isApprovedAdvance, workerPayrollAdjustments, workerPayrollExpenses } from '../lib/utils'
 import type { PayrollAdjustment, PayrollExpense, PayrollLine, SalaryAdvance } from '../types'
 
 type T = (key: string) => string
@@ -155,11 +155,10 @@ function PayHead({ t }: { t: T }) {
 }
 
 export function Payroll() {
-  const { state, currentUser, capability, giveAdvance, runPayroll, removePayrollRun, language } = useApp()
+  const { state, currentUser, capability, runPayroll, removePayrollRun, language } = useApp()
   const t: T = (key) => translate(language, key)
   const today = new Date().toISOString().slice(0, 10)
   const [period, setPeriod] = useState(today.slice(0, 7))
-  const [advance, setAdvance] = useState({ workerId: '', amount: 0, date: today })
   const isAdmin = capability === 'admin'
   const seesAll = isAdmin || capability === 'supervisor'
   const own = state.workers.find((worker) => worker.userId === currentUser?.id)
@@ -169,11 +168,15 @@ export function Payroll() {
   const currency = state.settings.currency
 
   const statements = workers.map((worker) => {
-    const adjustments = workerPayrollAdjustments(state.tasks, worker.id, period)
+    const adjustments = [...workerPayrollAdjustments(state.tasks, worker.id, period), ...directAdjustments(state.payAdjustments, worker.id, period)]
     const counted = adjustments.filter((item) => item.status === 'approved')
     const bonus = sum(counted.filter((item) => item.kind === 'bonus'))
     const penalty = sum(counted.filter((item) => item.kind === 'penalty'))
-    const advanceItems = state.advances.filter((item) => item.workerId === worker.id && item.date.startsWith(period))
+    // What was already taken from this month, plus what is still due.
+    const due = advancesDue(state.advances, state.payrollRuns, worker.id, period)
+    const advanceItems = state.advances.filter(
+      (item) => due.includes(item) || (item.workerId === worker.id && item.date.startsWith(period) && isApprovedAdvance(item)),
+    )
     const advanceTotal = sum(advanceItems)
     const expenseItems = workerPayrollExpenses(state.expenses, worker.id, period)
     const expenses = sum(expenseItems.filter((item) => item.status === 'approved'))
@@ -233,32 +236,6 @@ export function Payroll() {
         )}
         {seesAll && !statements.length && <div className="empty">{t('prNoWorkers')}</div>}
       </section>
-
-      {seesAll && (
-        <details className="panel panel-pad">
-          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{t('pyAdvanceTitle')}</summary>
-          <form
-            className="toolbar"
-            style={{ marginTop: 12 }}
-            onSubmit={(e) => {
-              e.preventDefault()
-              giveAdvance(advance.workerId, advance.amount, advance.date, '')
-              setAdvance({ ...advance, amount: 0 })
-            }}
-          >
-            <select className="select" required value={advance.workerId} onChange={(e) => setAdvance({ ...advance, workerId: e.target.value })}>
-              <option value="">{t('colWorker')}</option>
-              {workers.map((worker) => (
-                <option key={worker.id} value={worker.id}>{worker.name}</option>
-              ))}
-            </select>
-            <input className="field" type="number" min={1} required placeholder={t('colAmount')} value={advance.amount || ''} onChange={(e) => setAdvance({ ...advance, amount: Number(e.target.value) })} />
-            <input className="field" type="date" required value={advance.date} onChange={(e) => setAdvance({ ...advance, date: e.target.value })} />
-            <button className="btn btn-primary" type="submit">{t('prGiveAdvance')}</button>
-          </form>
-          <p className="muted">{t('pyAdvanceNote')}</p>
-        </details>
-      )}
 
       {runs.length > 0 && (
         <details className="panel panel-pad">

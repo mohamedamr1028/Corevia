@@ -176,6 +176,8 @@ export function Tasks() {
     recipeId: '',
   })
   const [statusNote, setStatusNote] = useState('')
+  // Amounts the admin has typed over the planned ones while reviewing, by task, person and kind.
+  const [reviewAmounts, setReviewAmounts] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<Task | null>(null)
   const [photoView, setPhotoView] = useState<string | null>(null)
   const [moveStatus, setMoveStatus] = useState<TaskStatus | null>(null)
@@ -395,7 +397,7 @@ export function Tasks() {
                     <div className="toolbar">
                       <strong>{task.title}</strong>
                       <span className="chip">
-                        {task.reward!.kind} · {state.settings.currency} {task.reward!.amount}
+                        {task.reward!.kind === 'penalty' ? t('rwLate') : t('rwOnTime')}
                       </span>
                     </div>
                     {decisions.map((decision) => {
@@ -405,11 +407,40 @@ export function Tasks() {
                           <span>{name}</span>
                           {decision.status === 'pending' ? (
                             <>
-                              <button className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved', decision.workerId)}>{t('approve')}</button>
+                              {(['bonus', 'penalty'] as const).map((kind) => {
+                                const planned = personAmount(kind === 'bonus' ? task.bonuses : task.penalties, decision.workerId)
+                                const suggested = kind === task.reward!.kind ? (decision.amount ?? task.reward!.amount) : planned
+                                const key = `${task.id}|${decision.workerId}|${kind}`
+                                const value = reviewAmounts[key] ?? (suggested > 0 ? String(suggested) : '')
+                                const label = kind === 'bonus' ? t('rwGiveBonus') : t('rwGivePenalty')
+                                return (
+                                  <span key={kind} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                                    <input
+                                      className="field"
+                                      type="number"
+                                      min={1}
+                                      step="any"
+                                      style={{ width: 110 }}
+                                      aria-label={`${label} ${name}`}
+                                      placeholder={state.settings.currency}
+                                      value={value}
+                                      onChange={(e) => setReviewAmounts({ ...reviewAmounts, [key]: e.target.value })}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary btn-sm"
+                                      disabled={!(Number(value) > 0)}
+                                      onClick={() => decideReward(task.id, 'approved', decision.workerId, kind, Number(value))}
+                                    >
+                                      {label}
+                                    </button>
+                                  </span>
+                                )
+                              })}
                               <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected', decision.workerId)}>{t('reject')}</button>
                             </>
                           ) : (
-                            <span className="chip">{decision.status}</span>
+                            <span className="chip">{decision.kind ?? task.reward!.kind} · {decision.status}</span>
                           )}
                         </div>
                       )
@@ -504,7 +535,7 @@ export function Tasks() {
                     <div className="chips">
                       <span className="chip">{task.type}</span>
                       <span className="chip">{task.activity ?? 'general'}</span>
-                      {task.reward && <span className="chip">{task.reward.kind} · {rewardLabel(task)}</span>}
+                      {task.reward && <span className="chip">{t('reward')} · {rewardLabel(task)}</span>}
                       {(task.followUps?.length ?? 0) > 0 && <span className="chip">+{task.followUps!.length}</span>}
                     </div>
                     <div className="muted" style={{ fontSize: '0.78rem', marginTop: 8 }}>
@@ -1024,7 +1055,7 @@ export function Tasks() {
               )}
               {liveDetail.reward && (
                 <span className="chip">
-                  {liveDetail.reward.kind} · {rewardLabel(liveDetail)} · {state.settings.currency} {liveDetail.reward.amount}
+                  {liveDetail.reward.kind === 'penalty' ? t('rwLate') : t('rwOnTime')} · {rewardLabel(liveDetail)}
                 </span>
               )}
               {liveDetail.startDate && !taskHasStarted(liveDetail, now) && (
@@ -1050,7 +1081,7 @@ export function Tasks() {
                   <div key={decision.workerId} className="toolbar">
                     <span>{state.workers.find((worker) => worker.id === decision.workerId)?.name ?? decision.workerId}</span>
                     <span className="chip">
-                      {liveDetail.reward!.kind} · {state.settings.currency} {decision.amount ?? liveDetail.reward!.amount} · {decision.status}
+                      {decision.status === 'pending' ? decision.status : `${decision.kind ?? liveDetail.reward!.kind} · ${state.settings.currency} ${decision.amount ?? liveDetail.reward!.amount} · ${decision.status}`}
                     </span>
                   </div>
                 ))}

@@ -135,6 +135,20 @@ function addAudit(state, user, action, details) {
   }
 }
 
+// Roles whose screens were chosen before the advances screen existed get it, and the supplies screen, once.
+{
+  const row = readState.get()
+  if (row) {
+    const state = JSON.parse(row.json)
+    if (state.settings && !state.settings.advancesScreenAdded) {
+      const screenAccess = state.settings.screenAccess
+        && Object.fromEntries(Object.entries(state.settings.screenAccess).map(([role, paths]) => [role, [...new Set([...paths, '/advances', '/supplies'])]]))
+      state.settings = { ...state.settings, ...(screenAccess ? { screenAccess } : {}), advancesScreenAdded: true }
+      writeState.run(JSON.stringify(state), row.revision + 1, row.data_version)
+    }
+  }
+}
+
 const mime = {
   '.css': 'text/css; charset=utf-8',
   '.gif': 'image/gif',

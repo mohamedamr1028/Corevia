@@ -19,6 +19,7 @@ export const SCREENS: { path: string; label: string }[] = [
   { path: '/finance', label: 'Finance' },
   { path: '/payroll', label: 'Payroll' },
   { path: '/expenses', label: 'Expenses' },
+  { path: '/advances', label: 'Salary advances' },
   { path: '/trace', label: 'Traceability' },
   { path: '/reports', label: 'Reports' },
   { path: '/leads', label: 'Leads' },

@@ -8,6 +8,7 @@ export const SEED: AppState = {
     timezone: 'Africa/Cairo',
     language: 'en',
     allowNegativeStock: false,
+    advancesScreenAdded: true,
   },
   customRoles: [],
   users: [
@@ -81,6 +82,7 @@ export const SEED: AppState = {
   attendance: [],
   payrollRuns: [],
   advances: [],
+  payAdjustments: [],
   expenses: [],
   serials: [],
   leads: [],

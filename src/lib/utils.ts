@@ -53,12 +53,14 @@ export function payrollAdjustment(
   if (!decision || decision.status === 'pending') return null
   const when = decision.decidedAt || task.reward.decidedAt || task.reward.raisedAt
   if (!when?.startsWith(period)) return null
+  const amount = decision.amount ?? task.reward.amount
+  if (amount <= 0) return null
   return {
     taskId: task.id,
     title: task.title,
-    kind: task.reward.kind,
+    kind: decision.kind ?? task.reward.kind,
     status: decision.status,
-    amount: decision.amount ?? task.reward.amount,
+    amount,
     decidedAt: when,
   }
 }
@@ -123,7 +125,10 @@ export function personAmount(lines: PersonAmount[] | undefined, workerId: string
   return lines?.find((line) => line.workerId === workerId)?.amount ?? 0
 }
 
-/** A reward only for the people who have an amount on this task. No amount means no bonus or penalty. */
+/**
+ * What the admin reviews once a task is finished in time or runs late, for the people who have an amount on it.
+ * A late task is reviewed even with only a bonus planned, so the admin can still choose to give it.
+ */
 export function rewardFromPlan(
   task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'bonuses' | 'penalties'>,
   kind: TaskReward['kind'],
@@ -132,7 +137,8 @@ export function rewardFromPlan(
   const lines = kind === 'bonus' ? task.bonuses : task.penalties
   const decisions = taskAssignees(task).flatMap((workerId) => {
     const amount = personAmount(lines, workerId)
-    if (amount <= 0) return []
+    const late = kind === 'penalty'
+    if (amount <= 0 && !(late && personAmount(task.bonuses, workerId) > 0)) return []
     return [{ workerId, status: 'pending' as const, amount }]
   })
   if (!decisions.length) return null
@@ -346,4 +352,42 @@ export function statusLabel(status: string, lang: 'en' | 'ar' = 'en') {
       ? { todo: 'للتنفيذ', in_progress: 'قيد التنفيذ', blocked: 'متوقفة', done: 'منجزة' }
       : { todo: 'To Do', in_progress: 'In Progress', blocked: 'Blocked', done: 'Done' }
   return map[status] ?? status
+}
+
+export function isApprovedAdvance(advance: { status?: string }) {
+  return !advance.status || advance.status === 'approved'
+}
+
+/** Advances this month's payroll still has to deduct. A request approved after its month was saved moves to the next one. */
+export function advancesDue<T extends { workerId: string; date: string; status?: string; requestedBy?: string; payrollRunId?: string }>(
+  advances: T[],
+  runs: { period: string }[],
+  workerId: string,
+  period: string,
+): T[] {
+  return advances.filter((item) => {
+    if (item.workerId !== workerId || item.payrollRunId || !isApprovedAdvance(item)) return false
+    const month = item.date.slice(0, 7)
+    return month === period || (!!item.requestedBy && month < period && runs.some((run) => run.period === month))
+  })
+}
+
+/**
+ * Direct bonuses and penalties a month shows, as payroll lines. Anything from an earlier month that no
+ * saved payroll has included is carried into this one, so a late entry is never lost.
+ */
+export function directAdjustments(
+  list: { id: string; workerId: string; kind: 'bonus' | 'penalty'; amount: number; date: string; reason: string; payrollRunId?: string }[],
+  workerId: string,
+  period: string,
+  onlyUnpaid = false,
+): PayrollAdjustment[] {
+  return list
+    .filter((item) => {
+      if (item.workerId !== workerId) return false
+      const month = item.date.slice(0, 7)
+      if (item.payrollRunId) return !onlyUnpaid && month === period
+      return month <= period
+    })
+    .map((item) => ({ taskId: item.id, title: item.reason, kind: item.kind, status: 'approved' as const, amount: item.amount, decidedAt: item.date }))
 }

@@ -105,6 +105,7 @@ export function Expenses() {
                 const info = expenseState(item, t)
                 const settled = !!item.paidAt || !!item.payrollRunId
                 const mine = item.workerId === own?.id
+                const canDecide = isAdmin || (seesAll && !mine)
                 return (
                   <tr key={item.id}>
                     <td>{item.date}</td>
@@ -122,12 +123,12 @@ export function Expenses() {
                             {t('exPayNow')}
                           </button>
                         )}
-                        {isAdmin && !settled && item.status === 'pending' && (
+                        {canDecide && !settled && item.status === 'pending' && (
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideExpense(item.id, 'approved')}>
                             {t('approve')}
                           </button>
                         )}
-                        {isAdmin && !settled && item.status !== 'rejected' && (
+                        {canDecide && !settled && (item.status === 'pending' || (isAdmin && item.status === 'approved')) && (
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideExpense(item.id, 'rejected')}>
                             {t('reject')}
                           </button>

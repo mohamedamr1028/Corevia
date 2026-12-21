@@ -17,6 +17,8 @@ import {
   ClipboardList,
   MapPin,
   Receipt,
+  Banknote,
+  Award,
 } from 'lucide-react'
 import { Shield } from 'lucide-react'
 import { useApp } from '../store/AppContext'
@@ -52,6 +54,8 @@ const groups = [
       { to: '/finance', label: 'finance', icon: BadgeDollarSign },
       { to: '/payroll', label: 'payroll', icon: Users },
       { to: '/expenses', label: 'expenses', icon: Receipt },
+      { to: '/advances', label: 'advances', icon: Banknote },
+      { to: '/bonuses', label: 'bonuses', icon: Award },
       { to: '/trace', label: 'trace', icon: QrCode },
       { to: '/reports', label: 'reports', icon: BarChart3 },
     ],
@@ -75,7 +79,7 @@ const groups = [
 ]
 
 export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
-  const { state, currentUser, language } = useApp()
+  const { state, currentUser, capability, language } = useApp()
   const lang = language
   const openAlerts = state.alerts.filter((a) => !a.resolved).length
 
@@ -111,9 +115,14 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
                     {state.supplyRequests.filter((request) => request.status === 'pending').length}
                   </span>
                 )}
-                {item.to === '/expenses' && state.expenses.filter((expense) => expense.status === 'pending').length > 0 && currentUser && ['admin'].includes(currentUser.role) && (
+                {item.to === '/expenses' && state.expenses.filter((expense) => expense.status === 'pending').length > 0 && ['admin', 'supervisor'].includes(capability) && (
                   <span className="soon" style={{ color: '#9ec5ff' }}>
                     {state.expenses.filter((expense) => expense.status === 'pending').length}
+                  </span>
+                )}
+                {item.to === '/advances' && ['admin', 'supervisor'].includes(capability) && state.advances.some((advance) => advance.status === 'pending') && (
+                  <span className="soon" style={{ color: '#9ec5ff' }}>
+                    {state.advances.filter((advance) => advance.status === 'pending').length}
                   </span>
                 )}
                 {item.to === '/alerts' && openAlerts > 0 && (

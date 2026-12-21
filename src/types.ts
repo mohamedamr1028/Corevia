@@ -89,6 +89,8 @@ export interface TaskComment extends MediaNote {
 export interface RewardDecision {
   workerId: string
   status: 'pending' | 'approved' | 'rejected'
+  /** What the admin chose for this person. Missing means the kind the deadline raised. */
+  kind?: 'bonus' | 'penalty'
   /** This person's amount. Older rewards used the single amount on the task. */
   amount?: number
   decidedBy?: string
@@ -200,6 +202,21 @@ export interface PayrollAdjustment {
   decidedAt?: string
 }
 
+/** A bonus or penalty the admin gives directly, without a task. */
+export interface PayAdjustment {
+  id: string
+  workerId: string
+  kind: 'bonus' | 'penalty'
+  amount: number
+  date: string
+  reason: string
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+  /** Set when a payroll run includes it. */
+  payrollRunId?: string
+}
+
 export interface WorkerExpense {
   id: string
   workerId: string
@@ -252,6 +269,12 @@ export interface SalaryAdvance {
   createdAt: string
   /** Set when a payroll run deducts this advance. */
   payrollRunId?: string
+  /** A worker's request waits for the admin. Missing means the admin recorded it directly. */
+  status?: 'pending' | 'approved' | 'rejected'
+  requestedBy?: string
+  decidedBy?: string
+  decidedAt?: string
+  updatedAt?: string
 }
 
 export interface PayrollRun {
@@ -391,14 +414,20 @@ export interface AppSettings {
   allowNegativeStock: boolean
   /** Send each assigned worker a WhatsApp message about their task. On unless this is false. */
   notifyTasks?: boolean
+  /** The WhatsApp numbers, separated by commas, told about salary advance, supply and expense requests. */
+  ceoPhone?: string
+  /** Set once the advances screen has been added to saved role permissions. */
+  advancesScreenAdded?: boolean
   /** Paths each role may open. Missing means every screen. The built-in admin always has every screen. */
   screenAccess?: Partial<Record<string, string[]>>
 }
 
 export interface SupplyRequest {
   id: string
-  taskId: string
+  /** Missing on a need added from the supplies screen, outside any task. */
+  taskId?: string
   taskTitle: string
+  note?: string
   name: string
   quantity?: string
   reportedBy: string
@@ -428,6 +457,7 @@ export interface AppState {
   attendance: AttendanceMark[]
   payrollRuns: PayrollRun[]
   advances: SalaryAdvance[]
+  payAdjustments: PayAdjustment[]
   expenses: WorkerExpense[]
   serials: SerialUnit[]
   leads: Lead[]

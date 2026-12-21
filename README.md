@@ -9,8 +9,15 @@ Manufacturing ERP — Phase 1 for WattWorks lithium battery assembly.
 - Task management (production / inventory / general) with board + list, comments, history
 - Workers with team/department and optional linked login
 - Users & roles, alerts center, audit log, settings
-- Expenses: workers log what they paid; the admin approves, rejects, or pays it any time, and unpaid decided ones are collected in payroll
+- Expenses: workers log what they paid and the CEO gets a WhatsApp message; the admin approves, rejects, or pays it any time, and unpaid decided ones are collected in payroll
 - Sidebar roadmap: Phase 2 Manufacturing and Phase 3 Full ERP shown greyed out
+
+- Salary advances: a worker asks, the CEO gets a WhatsApp message (number set under Settings), and the admin approves or rejects. Approved ones are deducted in payroll
+- Missing supplies: workers add what is missing or needed, with or without blocking a task. The CEO gets a WhatsApp message and the admin approves or rejects
+
+- Bonuses and penalties: the admin can give either one without a task, with a reason. It is counted in payroll
+
+- Supervisors can approve or reject waiting advances, expenses and supply requests, except their own
 
 ## Run
 
