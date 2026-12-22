@@ -129,7 +129,10 @@ function PersonRow({ name, s, currency, t }: { name: string; s: Statement; curre
   return (
     <details className="pay-person">
       <summary>
-        <strong>{name}</strong>
+        <span className="person-cell">
+          <span className="avatar" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</span>
+          <strong>{name}</strong>
+        </span>
         <span className="money">{m(s.salary)}</span>
         <span className="money pay-plus">+{m(s.bonus + s.expenses)}</span>
         <span className="money pay-minus">−{m(s.penalty + s.advance)}</span>
@@ -204,6 +207,27 @@ export function Payroll() {
   return (
     <div className="stack">
       {!seesAll && !own && <p className="alert-banner">{t('prNotLinked')}</p>}
+
+      {seesAll && statements.length > 0 && (
+        <div className="grid-stats">
+          <div className="stat-card">
+            <div className="label">{t('pySalary')}</div>
+            <div className="value money">{formatEGP(sum(statements.map(({ s }) => ({ amount: s.salary }))), currency)}</div>
+          </div>
+          <div className="stat-card ok">
+            <div className="label">{t('pyAdded')}</div>
+            <div className="value money">+{formatEGP(sum(statements.map(({ s }) => ({ amount: s.bonus + s.expenses }))), currency)}</div>
+          </div>
+          <div className="stat-card danger">
+            <div className="label">{t('pyTaken')}</div>
+            <div className="value money">−{formatEGP(sum(statements.map(({ s }) => ({ amount: s.penalty + s.advance }))), currency)}</div>
+          </div>
+          <div className="stat-card accent">
+            <div className="label">{t('pyNet')}</div>
+            <div className="value money">{formatEGP(sum(statements.map(({ s }) => ({ amount: s.net }))), currency)}</div>
+          </div>
+        </div>
+      )}
 
       <section className="panel panel-pad">
         <div className="toolbar">

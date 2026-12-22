@@ -39,9 +39,19 @@ export function Expenses() {
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
 
-  const open = state.expenses.filter((item) => (seesAll || item.workerId === own?.id) && (!workerFilter || item.workerId === workerFilter) && !item.paidAt && !item.payrollRunId)
+  const scope = state.expenses.filter((item) => (seesAll || item.workerId === own?.id) && (!workerFilter || item.workerId === workerFilter))
+  const sumOf = (list: WorkerExpense[]) => list.reduce((total, item) => total + item.amount, 0)
+  const isPaid = (item: WorkerExpense) => !!item.paidAt || (!!item.payrollRunId && item.status === 'approved')
+  const open = scope.filter((item) => !item.paidAt && !item.payrollRunId)
   const waiting = open.filter((item) => item.status === 'pending')
-  const owed = open.filter((item) => item.status === 'approved').reduce((sum, item) => sum + item.amount, 0)
+  const approvedOpen = open.filter((item) => item.status === 'approved')
+  const paidItems = scope.filter(isPaid)
+  const stats = {
+    waiting: sumOf(waiting),
+    owed: sumOf(approvedOpen),
+    paid: sumOf(paidItems),
+  }
+  const grand = stats.waiting + stats.owed + stats.paid
 
   // The total follows both filters. Rejected requests are not money owed, so "All" leaves them out.
   const total = visible.filter((item) => filter === 'rejected' || item.status !== 'rejected').reduce((sum, item) => sum + item.amount, 0)
@@ -49,6 +59,29 @@ export function Expenses() {
   return (
     <div className="stack">
       <p className="muted">{t('exIntro')}</p>
+
+      <div className="grid-stats">
+        <div className="stat-card warn">
+          <div className="label">{t('exStatWaiting')}</div>
+          <div className="value money">{formatEGP(stats.waiting, currency)}</div>
+          <div className="sub">{waiting.length} {t('exRequests')}</div>
+        </div>
+        <div className="stat-card info">
+          <div className="label">{t('exStatApproved')}</div>
+          <div className="value money">{formatEGP(stats.owed, currency)}</div>
+          <div className="sub">{approvedOpen.length} {t('exRequests')}</div>
+        </div>
+        <div className="stat-card ok">
+          <div className="label">{t('exStatPaid')}</div>
+          <div className="value money">{formatEGP(stats.paid, currency)}</div>
+          <div className="sub">{paidItems.length} {t('exRequests')}</div>
+        </div>
+        <div className="stat-card accent">
+          <div className="label">{t('exTotalNoRejected')}</div>
+          <div className="value money">{formatEGP(grand, currency)}</div>
+          <div className="sub">{waiting.length + approvedOpen.length + paidItems.length} {t('exRequests')}</div>
+        </div>
+      </div>
 
       <section className="panel panel-pad">
         <h2 style={{ marginTop: 0 }}>{t('exNew')}</h2>
@@ -81,10 +114,10 @@ export function Expenses() {
         {error && <p className="alert-banner">{error}</p>}
       </section>
 
-      <section className="panel panel-pad">
-        <div className="toolbar">
+      <section className="panel panel-flush">
+        <header className="panel-head">
           <h2 style={{ margin: 0 }}>{seesAll ? t('exAll') : t('exMine')}</h2>
-          <span className="muted">{waiting.length} {t('exWaitingCount')} · {formatEGP(owed, currency)} {t('exApprovedUnpaid')}</span>
+          <span className="badge warn">{waiting.length} {t('exWaitingCount')}</span>
           {seesAll && (
             <select className="select" style={{ marginLeft: 'auto' }} value={workerFilter} onChange={(e) => setWorkerFilter(e.target.value)}>
               <option value="">{t('exAllWorkers')}</option>
@@ -100,7 +133,7 @@ export function Expenses() {
             <option value="rejected">{t('exFRejected')}</option>
             <option value="paid">{t('exFPaid')}</option>
           </select>
-        </div>
+        </header>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -120,10 +153,17 @@ export function Expenses() {
                 const mine = item.workerId === own?.id
                 const canDecide = isAdmin || (seesAll && !mine)
                 return (
-                  <tr key={item.id}>
+                  <tr key={item.id} className={`row-${info.tone}`}>
                     <td>{item.date}</td>
-                    {seesAll && <td style={{ fontWeight: 700 }}>{workerName(item.workerId)}</td>}
-                    <td>{formatEGP(item.amount, currency)}</td>
+                    {seesAll && (
+                      <td>
+                        <span className="person-cell">
+                          <span className="avatar" aria-hidden="true">{workerName(item.workerId).trim().charAt(0).toUpperCase()}</span>
+                          <strong>{workerName(item.workerId)}</strong>
+                        </span>
+                      </td>
+                    )}
+                    <td><strong className="money">{formatEGP(item.amount, currency)}</strong></td>
                     <td>{item.note}</td>
                     <td>
                       <span className={`badge ${info.tone}`}>{info.label}</span>
@@ -175,9 +215,9 @@ export function Expenses() {
             </tbody>
             {visible.length > 0 && (
               <tfoot>
-                <tr>
-                  <td colSpan={seesAll ? 2 : 1} style={{ fontWeight: 700 }}>{filter === 'all' ? t('exTotalNoRejected') : t('exTotal')}</td>
-                  <td style={{ fontWeight: 700 }}>{formatEGP(total, currency)}</td>
+                <tr className="total-row">
+                  <td colSpan={seesAll ? 2 : 1}>{filter === 'all' ? t('exTotalNoRejected') : t('exTotal')}</td>
+                  <td><span className="money">{formatEGP(total, currency)}</span></td>
                   <td colSpan={3}></td>
                 </tr>
               </tfoot>

@@ -14,8 +14,29 @@ export function Supplies() {
   const people = state.workers.filter((worker) => worker.active)
   const requests = [...state.supplyRequests].sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))
 
+  const count = (status: string) => requests.filter((request) => request.status === status).length
+
   return (
     <div className="stack">
+      <div className="grid-stats">
+        <div className="stat-card warn">
+          <div className="label">{t('avWaiting')}</div>
+          <div className="value">{count('pending')}</div>
+        </div>
+        <div className="stat-card ok">
+          <div className="label">{t('avApproved')}</div>
+          <div className="value">{count('approved')}</div>
+        </div>
+        <div className="stat-card">
+          <div className="label">{t('avRejected')}</div>
+          <div className="value">{count('rejected')}</div>
+        </div>
+        <div className="stat-card accent">
+          <div className="label">{t('spStatTotal')}</div>
+          <div className="value">{requests.length}</div>
+        </div>
+      </div>
+
       {capability !== 'viewer' && (
         <section className="panel panel-pad">
           <h2 style={{ marginTop: 0 }}>{t('spNew')}</h2>
@@ -57,17 +78,22 @@ export function Supplies() {
                 const reporter = state.users.find((user) => user.id === request.reportedBy)?.name ?? '—'
                 const assignee = state.workers.find((worker) => worker.id === request.assigneeId)?.name
                 return (
-                  <tr key={request.id}>
+                  <tr key={request.id} className={`row-${request.status === 'approved' ? 'ok' : request.status === 'rejected' ? 'neutral' : 'warn'}`}>
                     <td style={{ fontWeight: 700 }}>
                       {request.name}
                       {request.note && <div className="muted">{request.note}</div>}
                     </td>
                     <td>{request.quantity || '—'}</td>
                     <td>{request.taskTitle || '—'}</td>
-                    <td>{reporter}</td>
+                    <td>
+                      <span className="person-cell">
+                        <span className="avatar" aria-hidden="true">{reporter.trim().charAt(0).toUpperCase()}</span>
+                        <span>{reporter}</span>
+                      </span>
+                    </td>
                     <td>{format(new Date(request.reportedAt), 'dd MMM HH:mm')}</td>
                     <td>
-                      <span className={`badge ${request.status === 'approved' ? 'ok' : request.status === 'rejected' ? 'neutral' : ''}`}>
+                      <span className={`badge ${request.status === 'approved' ? 'ok' : request.status === 'rejected' ? 'neutral' : 'warn'}`}>
                         {request.status === 'approved' ? `${t('avApproved')}${assignee ? ` · ${assignee}` : ''}` : request.status === 'rejected' ? t('avRejected') : t('avWaiting')}
                       </span>
                     </td>

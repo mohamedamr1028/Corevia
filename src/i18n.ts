@@ -1,6 +1,8 @@
 export type Lang = 'en' | 'ar'
 
 const en: Record<string, string> = {
+  exStatWaiting: 'Waiting for approval', exStatApproved: 'Approved, not paid yet', exStatPaid: 'Paid', exRequests: 'requests',
+  spStatTotal: 'All requests',
   rwBonus: 'Bonus', rwPenalty: 'Penalty',
   rwExtend: 'Extend deadline', rwExtendTo: 'New deadline', rwExtendHelp: 'Moves the due date and removes the late flag. A task that was finished before the new deadline counts as on time.',
   rwExtendPast: 'Pick a time in the future', rwExtendBeforeDone: 'The new deadline is before the task was finished',
@@ -268,6 +270,8 @@ const en: Record<string, string> = {
 }
 
 const ar: Record<string, string> = {
+  exStatWaiting: 'بانتظار الموافقة', exStatApproved: 'مقبول وغير مدفوع', exStatPaid: 'مدفوع', exRequests: 'طلبات',
+  spStatTotal: 'كل الطلبات',
   rwBonus: 'مكافأة', rwPenalty: 'خصم',
   rwExtend: 'تمديد الموعد', rwExtendTo: 'الموعد الجديد', rwExtendHelp: 'يغيّر موعد التسليم ويزيل علامة التأخير. المهمة التي انتهت قبل الموعد الجديد تُحسب في الموعد.',
   rwExtendPast: 'اختر وقتاً في المستقبل', rwExtendBeforeDone: 'الموعد الجديد قبل وقت إنهاء المهمة',

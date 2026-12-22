@@ -1196,3 +1196,110 @@ details.statement-line > summary::-webkit-details-marker {
     justify-content: flex-start;
   }
 }
+
+/* Shared look for Expenses, Payroll and Supplies, matching the Tasks page */
+.stat-card .sub {
+  position: relative;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+.stat-card.accent .sub {
+  color: rgba(255, 255, 255, 0.75);
+}
+.stat-card {
+  border-top: 4px solid var(--line);
+}
+.stat-card.warn {
+  border-top-color: var(--warn);
+}
+.stat-card.ok {
+  border-top-color: var(--ok);
+}
+.stat-card.info {
+  border-top-color: var(--info);
+}
+.stat-card.info .value {
+  color: var(--info);
+}
+.stat-card.danger {
+  border-top-color: var(--danger);
+}
+.stat-card.accent {
+  border-top: none;
+}
+.panel-flush {
+  padding: 0;
+  overflow: hidden;
+}
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-elevated);
+}
+.panel-head > .select:first-of-type {
+  margin-inline-start: auto;
+}
+.person-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+table.data tr[class^='row-'] {
+  --tone: var(--line);
+}
+table.data tr.row-warn {
+  --tone: var(--warn);
+}
+table.data tr.row-info {
+  --tone: var(--info);
+}
+table.data tr.row-ok {
+  --tone: var(--ok);
+}
+table.data tr.row-danger {
+  --tone: var(--danger);
+}
+table.data tr.row-neutral {
+  --tone: #94a3b8;
+}
+table.data tr[class^='row-'] td:first-child {
+  border-inline-start: 4px solid var(--tone);
+}
+table.data tr.total-row td {
+  background: var(--bg-elevated);
+  border-top: 2px solid var(--line);
+  border-bottom: none;
+  font-weight: 800;
+  font-size: 1.02rem;
+}
+.panel-flush table.data tbody tr:last-child td {
+  border-bottom: none;
+}
+.pay-head {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.72rem;
+}
+.pay-person {
+  border-inline-start: 4px solid var(--ok);
+  transition: 0.15s ease;
+}
+.pay-person:hover,
+.pay-person[open] {
+  box-shadow: var(--shadow);
+}
+.pay-person > summary:hover {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-sm);
+}
