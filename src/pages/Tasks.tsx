@@ -6,7 +6,7 @@ import { Modal } from '../components/Modal'
 import { RecipeTable } from '../components/RecipeTable'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
-import { canMoveTask, isWeeklyArchived, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
+import { canMoveTask, isWeeklyArchived, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
 import type { Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
 
 const columns: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'done']
@@ -159,7 +159,7 @@ const emptyForm = {
 }
 
 export function Tasks() {
-  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, removeFollowUp } = useApp()
+  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, extendDeadline, removeFollowUp } = useApp()
   const lang = language
   const t = (key: string) => translate(lang, key)
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
@@ -178,6 +178,8 @@ export function Tasks() {
   const [statusNote, setStatusNote] = useState('')
   // Amounts the admin has typed over the planned ones while reviewing, by task, person and kind.
   const [reviewAmounts, setReviewAmounts] = useState<Record<string, string>>({})
+  const [extendTo, setExtendTo] = useState<Record<string, { date: string; time: string }>>({})
+  const [extendError, setExtendError] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<Task | null>(null)
   const [photoView, setPhotoView] = useState<string | null>(null)
   const [moveStatus, setMoveStatus] = useState<TaskStatus | null>(null)
@@ -384,75 +386,145 @@ export function Tasks() {
   return (
     <div className="stack">
       {isAdmin && state.tasks.some((task) => rewardWaiting(task)) && (
-        <section className="panel panel-pad">
-          <h3 style={{ marginTop: 0 }}>{t('rewardReview')}</h3>
-          <p className="muted" style={{ marginTop: 0 }}>{t('rewardReviewLead')}</p>
-          <div className="stack">
+        <section className="panel review">
+          <header className="review-head">
+            <div>
+              <h3>{t('rewardReview')}</h3>
+              <p className="muted">{t('rewardReviewLead')}</p>
+            </div>
+            <span className="badge warn">{state.tasks.filter((task) => rewardWaiting(task)).length} {t('exWaitingCount')}</span>
+          </header>
+          <div className="review-list">
             {state.tasks
               .filter((task) => rewardWaiting(task))
               .map((task) => {
                 const decisions = rewardDecisions(task)
+                const late = task.reward!.kind === 'penalty'
+                const currency = state.settings.currency
                 return (
-                  <div key={task.id} className="stack">
-                    <div className="toolbar">
-                      <strong>{task.title}</strong>
-                      <span className="chip">
-                        {task.reward!.kind === 'penalty' ? t('rwLate') : t('rwOnTime')}
-                      </span>
+                  <article key={task.id} className="review-card">
+                    <div className="review-card-head">
+                      <div className="review-title">
+                        <strong>{task.title}</strong>
+                        {task.dueDate && <span className="muted">{t('due')} {format(new Date(task.dueDate), 'dd MMM yyyy HH:mm')}</span>}
+                      </div>
+                      <span className={`badge ${late ? 'danger' : 'ok'}`}>{late ? t('rwLate') : t('rwOnTime')}</span>
                     </div>
-                    {decisions.map((decision) => {
-                      const name = state.workers.find((worker) => worker.id === decision.workerId)?.name ?? decision.workerId
-                      return (
-                        <div key={decision.workerId} className="toolbar">
-                          <span>{name}</span>
-                          {decision.status === 'pending' ? (
-                            <>
-                              {(['bonus', 'penalty'] as const).map((kind) => {
-                                const planned = personAmount(kind === 'bonus' ? task.bonuses : task.penalties, decision.workerId)
-                                const suggested = kind === task.reward!.kind ? (decision.amount ?? task.reward!.amount) : planned
-                                const key = `${task.id}|${decision.workerId}|${kind}`
-                                const value = reviewAmounts[key] ?? (suggested > 0 ? String(suggested) : '')
-                                const label = kind === 'bonus' ? t('rwGiveBonus') : t('rwGivePenalty')
-                                return (
-                                  <span key={kind} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                                    <input
-                                      className="field"
-                                      type="number"
-                                      min={1}
-                                      step="any"
-                                      style={{ width: 110 }}
-                                      aria-label={`${label} ${name}`}
-                                      placeholder={state.settings.currency}
-                                      value={value}
-                                      onChange={(e) => setReviewAmounts({ ...reviewAmounts, [key]: e.target.value })}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="btn btn-primary btn-sm"
-                                      disabled={!(Number(value) > 0)}
-                                      onClick={() => decideReward(task.id, 'approved', decision.workerId, kind, Number(value))}
-                                    >
-                                      {label}
-                                    </button>
-                                  </span>
-                                )
-                              })}
-                              <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected', decision.workerId)}>{t('reject')}</button>
-                            </>
-                          ) : (
-                            <span className="chip">{decision.kind ?? task.reward!.kind} · {decision.status}</span>
-                          )}
-                        </div>
-                      )
-                    })}
-                    {!decisions.length && (
-                      <div className="toolbar">
-                        <span className="muted">No person is assigned</span>
-                        <button className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved')}>{t('approve')}</button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected')}>{t('reject')}</button>
+                    {late && !decisions.some((item) => item.status !== 'pending') && (
+                      <div className="review-extend">
+                        <label htmlFor={`extend-${task.id}`}>{t('rwExtendTo')}</label>
+                        <input
+                          id={`extend-${task.id}`}
+                          className="field"
+                          type="date"
+                          min={format(new Date(), 'yyyy-MM-dd')}
+                          value={extendTo[task.id]?.date ?? ''}
+                          onChange={(e) => setExtendTo({ ...extendTo, [task.id]: { date: e.target.value, time: extendTo[task.id]?.time ?? '' } })}
+                        />
+                        <select
+                          className="select"
+                          aria-label={t('dueTime')}
+                          value={extendTo[task.id]?.time ?? ''}
+                          onChange={(e) => setExtendTo({ ...extendTo, [task.id]: { date: extendTo[task.id]?.date ?? '', time: e.target.value } })}
+                        >
+                          <option value="">{t('dueTime')}</option>
+                          {halfHours.map((slot) => (
+                            <option
+                              key={slot.value}
+                              value={slot.value}
+                              disabled={extendTo[task.id]?.date === format(new Date(), 'yyyy-MM-dd') && new Date(`${extendTo[task.id].date}T${slot.value}`).getTime() <= Date.now()}
+                            >
+                              {slot.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={!extendTo[task.id]?.date || !extendTo[task.id]?.time}
+                          title={t('rwExtendHelp')}
+                          onClick={() => {
+                            const message = extendDeadline(task.id, new Date(`${extendTo[task.id].date}T${extendTo[task.id].time}`).toISOString())
+                            setExtendError({ ...extendError, [task.id]: message ? t(message) : '' })
+                            if (!message) setExtendTo({ ...extendTo, [task.id]: { date: '', time: '' } })
+                          }}
+                        >
+                          {t('rwExtend')}
+                        </button>
+                        {extendError[task.id] && <span className="review-error">{extendError[task.id]}</span>}
                       </div>
                     )}
-                  </div>
+                    <div className="review-rows">
+                      {decisions.map((decision) => {
+                        const name = state.workers.find((worker) => worker.id === decision.workerId)?.name ?? decision.workerId
+                        const pending = decision.status === 'pending'
+                        return (
+                          <div key={decision.workerId} className="review-row">
+                            <div className="review-person">
+                              <span className="avatar" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</span>
+                              <span>{name}</span>
+                            </div>
+                            {pending ? (
+                              <>
+                                {(['bonus', 'penalty'] as const).map((kind) => {
+                                  const planned = personAmount(kind === 'bonus' ? task.bonuses : task.penalties, decision.workerId)
+                                  const suggested = kind === task.reward!.kind ? (decision.amount ?? task.reward!.amount) : planned
+                                  const key = `${task.id}|${decision.workerId}|${kind}`
+                                  const value = reviewAmounts[key] ?? (suggested > 0 ? String(suggested) : '')
+                                  const label = kind === 'bonus' ? t('rwGiveBonus') : t('rwGivePenalty')
+                                  return (
+                                    <div key={kind} className={`review-option ${kind}${kind === task.reward!.kind ? ' raised' : ''}`}>
+                                      <span className="review-option-label">{kind === 'bonus' ? t('rwBonus') : t('rwPenalty')}</span>
+                                      <div className="review-amount">
+                                        <input
+                                          className="field"
+                                          type="number"
+                                          min={1}
+                                          step="any"
+                                          aria-label={`${label} ${name}`}
+                                          placeholder="0"
+                                          value={value}
+                                          onChange={(e) => setReviewAmounts({ ...reviewAmounts, [key]: e.target.value })}
+                                        />
+                                        <span className="muted">{currency}</span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        className={`btn btn-sm ${kind === task.reward!.kind ? 'btn-primary' : 'btn-ghost'}`}
+                                        disabled={!(Number(value) > 0)}
+                                        onClick={() => decideReward(task.id, 'approved', decision.workerId, kind, Number(value))}
+                                      >
+                                        {label}
+                                      </button>
+                                    </div>
+                                  )
+                                })}
+                                <div className="review-actions">
+                                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected', decision.workerId)}>{t('reject')}</button>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="review-done">
+                                <span className={`badge ${decision.status === 'approved' ? 'ok' : 'neutral'}`}>
+                                  {decision.kind ?? task.reward!.kind} · {decision.status}
+                                </span>
+                                {decision.status === 'approved' && decision.amount ? <strong className="money">{formatEGP(decision.amount, currency)}</strong> : null}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                      {!decisions.length && (
+                        <div className="review-row">
+                          <div className="review-person"><span className="muted">No person is assigned</span></div>
+                          <div className="review-actions">
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => decideReward(task.id, 'approved')}>{t('approve')}</button>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideReward(task.id, 'rejected')}>{t('reject')}</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </article>
                 )
               })}
           </div>
@@ -523,14 +595,16 @@ export function Tasks() {
       ) : view === 'board' ? (
         <div className="kanban">
           {columns.map((col) => (
-            <div className="kanban-col" key={col}>
+            <div className={`kanban-col status-${col}`} key={col}>
               <h3>
-                {statusLabel(col, lang)} · {tasks.filter((task) => task.status === col).length}
+                <span className="kanban-dot" aria-hidden="true" />
+                <span className="kanban-name">{statusLabel(col, lang)}</span>
+                <span className="kanban-count">{tasks.filter((task) => task.status === col).length}</span>
               </h3>
               {tasks
                 .filter((task) => task.status === col)
                 .map((task) => (
-                  <div className="task-card" key={task.id} onClick={() => setDetail(task)}>
+                  <div className={`task-card status-${task.status}`} key={task.id} onClick={() => setDetail(task)}>
                     <h4>{task.title}</h4>
                     <div className="chips">
                       <span className="chip">{task.type}</span>

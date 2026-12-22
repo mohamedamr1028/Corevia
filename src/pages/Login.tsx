@@ -16,8 +16,6 @@ export function Login() {
   const t = (key: string) => translate(language, key)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [emailOpen, setEmailOpen] = useState(false)
-  const [passwordOpen, setPasswordOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   if (currentUser) return <Navigate to="/" replace />
@@ -74,8 +72,10 @@ export function Login() {
               placeholder={t('emailName')}
               onChange={(e) => setEmail(emailName(e.target.value))}
               autoComplete="off"
-              readOnly={!emailOpen}
-              onFocus={() => setEmailOpen(true)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="email"
             />
             <span className="field email-domain" dir="ltr">
               {EMAIL_DOMAIN}
@@ -93,9 +93,7 @@ export function Login() {
             style={{ width: '100%', marginBottom: 12 }}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoComplete="off"
-            readOnly={!passwordOpen}
-            onFocus={() => setPasswordOpen(true)}
+            autoComplete="new-password"
           />
 
           {error && (

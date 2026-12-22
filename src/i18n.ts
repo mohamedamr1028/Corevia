@@ -1,6 +1,9 @@
 export type Lang = 'en' | 'ar'
 
 const en: Record<string, string> = {
+  rwBonus: 'Bonus', rwPenalty: 'Penalty',
+  rwExtend: 'Extend deadline', rwExtendTo: 'New deadline', rwExtendHelp: 'Moves the due date and removes the late flag. A task that was finished before the new deadline counts as on time.',
+  rwExtendPast: 'Pick a time in the future', rwExtendBeforeDone: 'The new deadline is before the task was finished',
   rwLate: 'Late', rwOnTime: 'On time', rwGiveBonus: 'Approve bonus', rwGivePenalty: 'Approve penalty',
   bonuses: 'Bonuses & penalties',
   bpNew: 'Give a bonus or penalty',
@@ -182,6 +185,9 @@ const en: Record<string, string> = {
   exWaitingCount: 'waiting',
   exApprovedUnpaid: 'approved and unpaid',
   exFAll: 'All',
+  exAllWorkers: 'All workers',
+  exTotal: 'Total',
+  exTotalNoRejected: 'Total (rejected not counted)',
   exFWaiting: 'Waiting',
   exFApproved: 'Approved',
   exFRejected: 'Rejected',
@@ -262,6 +268,9 @@ const en: Record<string, string> = {
 }
 
 const ar: Record<string, string> = {
+  rwBonus: 'مكافأة', rwPenalty: 'خصم',
+  rwExtend: 'تمديد الموعد', rwExtendTo: 'الموعد الجديد', rwExtendHelp: 'يغيّر موعد التسليم ويزيل علامة التأخير. المهمة التي انتهت قبل الموعد الجديد تُحسب في الموعد.',
+  rwExtendPast: 'اختر وقتاً في المستقبل', rwExtendBeforeDone: 'الموعد الجديد قبل وقت إنهاء المهمة',
   rwLate: 'متأخرة', rwOnTime: 'في الموعد', rwGiveBonus: 'اعتماد المكافأة', rwGivePenalty: 'اعتماد الخصم',
   bonuses: 'المكافآت والخصومات',
   bpNew: 'إضافة مكافأة أو خصم',
@@ -443,6 +452,9 @@ const ar: Record<string, string> = {
   exWaitingCount: 'بانتظار القرار',
   exApprovedUnpaid: 'مقبول وغير مدفوع',
   exFAll: 'الكل',
+  exAllWorkers: 'كل العمال',
+  exTotal: 'الإجمالي',
+  exTotalNoRejected: 'الإجمالي (بدون المرفوض)',
   exFWaiting: 'بانتظار القرار',
   exFApproved: 'مقبول',
   exFRejected: 'مرفوض',

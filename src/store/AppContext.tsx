@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { SEED } from '../data/seed'
 import { mergeLiveState } from '../lib/sync'
-import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, personAmount, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, uid, workerPayrollAdjustments, workerPayrollExpenses,
+import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, personAmount, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, taskFinishedAt, uid, workerPayrollAdjustments, workerPayrollExpenses,
   advancesDue,
   directAdjustments,
 } from '../lib/utils'
@@ -93,6 +93,7 @@ type AppContextValue = {
   decideSupply: (requestId: string, status: 'approved' | 'rejected', workerId?: string) => string | null
   addTaskAttachment: (taskId: string, dataUrl: string) => void
   raiseOverduePenalties: () => void
+  extendDeadline: (taskId: string, dueIso: string) => string | null
   archiveWeeklyDoneTasks: () => void
   decideReward: (taskId: string, status: 'approved' | 'rejected', workerId?: string, kind?: 'bonus' | 'penalty', amount?: number) => void
   upsertRecipe: (recipe: Omit<Recipe, 'id'> & { id?: string }) => void
@@ -1024,6 +1025,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })
         return changed ? { ...s, tasks } : s
       })
+    },
+
+    /** Admin moves the due date of a task whose late flag is still waiting. Nothing decided is touched. */
+    extendDeadline(taskId, dueIso) {
+      if (!currentUser || cap !== 'admin') return 'Not allowed'
+      const due = new Date(dueIso)
+      if (Number.isNaN(due.getTime())) return 'rwExtendPast'
+      const task = state.tasks.find((item) => item.id === taskId)
+      if (!task?.reward || task.reward.kind !== 'penalty' || rewardDecisions(task).some((item) => item.status !== 'pending')) return 'Not allowed'
+      const finished = task.status === 'done' ? new Date(taskFinishedAt(task)) : null
+      if (finished ? due.getTime() < finished.getTime() : due.getTime() <= Date.now()) return finished ? 'rwExtendBeforeDone' : 'rwExtendPast'
+      const at = new Date().toISOString()
+      setState((s) => {
+        const tasks = s.tasks.map((item): Task => {
+          if (item.id !== taskId || !item.reward || item.reward.kind !== 'penalty') return item
+          // Finished before the new deadline: it was on time after all, so a planned bonus replaces the late flag.
+          const reward = finished ? (rewardFromPlan(item, 'bonus', finished.toISOString()) ?? undefined) : undefined
+          return {
+            ...item,
+            dueDate: due.toISOString(),
+            reward,
+            updatedAt: at,
+            history: [...item.history, { at, text: `Admin extended the deadline to ${due.toISOString()}`, userId: currentUser.id }],
+          }
+        })
+        return pushAudit({ ...s, tasks }, currentUser.id, 'TASK_EXTEND', 'tasks', `extended the deadline of ${taskId}`)
+      })
+      return null
     },
 
     archiveWeeklyDoneTasks() {

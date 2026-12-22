@@ -25,11 +25,13 @@ export function Expenses() {
   const currency = state.settings.currency
   const [form, setForm] = useState({ workerId: '', amount: 0, date: today, note: '' })
   const [filter, setFilter] = useState<Filter>('all')
+  const [workerFilter, setWorkerFilter] = useState('')
   const [error, setError] = useState('')
 
   const workerName = (id: string) => state.workers.find((worker) => worker.id === id)?.name ?? '—'
   const visible = state.expenses
     .filter((item) => seesAll || item.workerId === own?.id)
+    .filter((item) => !workerFilter || item.workerId === workerFilter)
     .filter((item) => {
       if (filter === 'all') return true
       if (filter === 'paid') return !!item.paidAt || (!!item.payrollRunId && item.status === 'approved')
@@ -37,9 +39,12 @@ export function Expenses() {
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
 
-  const open = state.expenses.filter((item) => (seesAll || item.workerId === own?.id) && !item.paidAt && !item.payrollRunId)
+  const open = state.expenses.filter((item) => (seesAll || item.workerId === own?.id) && (!workerFilter || item.workerId === workerFilter) && !item.paidAt && !item.payrollRunId)
   const waiting = open.filter((item) => item.status === 'pending')
   const owed = open.filter((item) => item.status === 'approved').reduce((sum, item) => sum + item.amount, 0)
+
+  // The total follows both filters. Rejected requests are not money owed, so "All" leaves them out.
+  const total = visible.filter((item) => filter === 'rejected' || item.status !== 'rejected').reduce((sum, item) => sum + item.amount, 0)
 
   return (
     <div className="stack">
@@ -80,7 +85,15 @@ export function Expenses() {
         <div className="toolbar">
           <h2 style={{ margin: 0 }}>{seesAll ? t('exAll') : t('exMine')}</h2>
           <span className="muted">{waiting.length} {t('exWaitingCount')} · {formatEGP(owed, currency)} {t('exApprovedUnpaid')}</span>
-          <select className="select" style={{ marginLeft: 'auto' }} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+          {seesAll && (
+            <select className="select" style={{ marginLeft: 'auto' }} value={workerFilter} onChange={(e) => setWorkerFilter(e.target.value)}>
+              <option value="">{t('exAllWorkers')}</option>
+              {state.workers.map((worker) => (
+                <option key={worker.id} value={worker.id}>{worker.name}</option>
+              ))}
+            </select>
+          )}
+          <select className="select" style={seesAll ? undefined : { marginLeft: 'auto' }} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
             <option value="all">{t('exFAll')}</option>
             <option value="pending">{t('exFWaiting')}</option>
             <option value="approved">{t('exFApproved')}</option>
@@ -160,6 +173,15 @@ export function Expenses() {
                 </tr>
               )}
             </tbody>
+            {visible.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colSpan={seesAll ? 2 : 1} style={{ fontWeight: 700 }}>{filter === 'all' ? t('exTotalNoRejected') : t('exTotal')}</td>
+                  <td style={{ fontWeight: 700 }}>{formatEGP(total, currency)}</td>
+                  <td colSpan={3}></td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </section>
