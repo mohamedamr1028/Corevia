@@ -51,7 +51,7 @@ export function Workers() {
   ]
 
   const loginFields = isAdmin
-  const workFields = !actsAsAdmin(state.customRoles, form.role)
+  const workFields = form.role !== 'admin'
 
   function openCreate() {
     setEditing(null)

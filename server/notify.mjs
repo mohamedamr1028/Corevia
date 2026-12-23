@@ -218,7 +218,7 @@ export function planNotifications(before, after, actor) {
 function ceoPhones(state) {
   const own = (state?.users || [])
     .filter((user) => user.active !== false && actsAs(state.customRoles, user.role) === 'admin')
-    .map((user) => normalizePhone(user.phone))
+    .map((user) => normalizePhone(user.phone) || normalizePhone((state.workers || []).find((worker) => worker.userId === user.id)?.phone))
     .filter(Boolean)
   if (own.length) return [...new Set(own)]
   const parts = String(state?.settings?.ceoPhone ?? '').split(/[,،;\n]/)

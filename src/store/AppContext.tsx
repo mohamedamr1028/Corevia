@@ -168,8 +168,9 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-function syncWorkerForUser(workers: Worker[], user: User, customRoles: CustomRole[] = []): Worker[] {
-  if (actsAs(customRoles, user.role) === 'admin') return workers
+function syncWorkerForUser(workers: Worker[], user: User): Worker[] {
+  // Only the built-in admin has no work record. A CEO can be given tasks like anyone else.
+  if (user.role === 'admin') return workers
   const linked = workers.find((worker) => worker.userId === user.id)
   if (linked) {
     return workers.map((worker) =>
@@ -194,7 +195,7 @@ function syncWorkerForUser(workers: Worker[], user: User, customRoles: CustomRol
 
 function withWorkerLogins(state: AppState): AppState {
   let workers = state.workers
-  for (const user of state.users) workers = syncWorkerForUser(workers, user, state.customRoles)
+  for (const user of state.users) workers = syncWorkerForUser(workers, user)
   return { ...state, workers }
 }
 
@@ -2185,8 +2186,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             password: input.password || (user ? user.password : 'changeme'),
             active: input.active,
             avatarColor: user?.avatarColor || '#0F766E',
-            // An admin-like login (CEO) has no work record, so its WhatsApp number is kept on the login.
-            phone: actsAs(s.customRoles, input.role || user?.role || 'worker') === 'admin' ? (input.phone?.trim() || undefined) : undefined,
+            // The built-in admin has no work record, so its WhatsApp number is kept on the login. Everyone else keeps it on their work record.
+            phone: (input.role || user?.role) === 'admin' ? (input.phone?.trim() || undefined) : undefined,
           }
           users = user ? users.map((item) => (item.id === user!.id ? next : item)) : [next, ...users]
           user = next
@@ -2198,7 +2199,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let workers = s.workers
         const linked = (input.workerId ? workers.find((worker) => worker.id === input.workerId) : undefined)
           ?? (user ? workers.find((worker) => worker.userId === user.id) : undefined)
-        if (actsAs(s.customRoles, role) === 'admin') {
+        if (role === 'admin') {
           if (linked) {
             workers = workers.map((worker) => (
               worker.id === linked.id ? { ...worker, name, active: false } : worker
@@ -2289,7 +2290,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ? s.users.map((u) => (u.id === existing.id ? user : u))
           : [user, ...s.users]
         return pushAudit(
-          { ...s, users, workers: syncWorkerForUser(s.workers, user, s.customRoles) },
+          { ...s, users, workers: syncWorkerForUser(s.workers, user) },
           currentUser.id,
           existing ? 'USER_UPDATE' : 'USER_CREATE',
           'users',
