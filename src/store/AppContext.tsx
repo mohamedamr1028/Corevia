@@ -2185,6 +2185,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             password: input.password || (user ? user.password : 'changeme'),
             active: input.active,
             avatarColor: user?.avatarColor || '#0F766E',
+            // An admin-like login (CEO) has no work record, so its WhatsApp number is kept on the login.
+            phone: actsAs(s.customRoles, input.role || user?.role || 'worker') === 'admin' ? (input.phone?.trim() || undefined) : undefined,
           }
           users = user ? users.map((item) => (item.id === user!.id ? next : item)) : [next, ...users]
           user = next

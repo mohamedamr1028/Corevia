@@ -77,6 +77,12 @@ export function viewFor(state, user) {
   return {
     ...base,
     settings,
+    // A CEO's number is for the alerts, not for the team to read.
+    users: users.map((item) => {
+      if (!item.phone || item.id === user.id || actsAs(state.customRoles, item.role) !== 'admin') return item
+      const { phone: _p, ...rest } = item
+      return rest
+    }),
     // Other people's pay stays on the server.
     workers: (state.workers || []).map((worker) => {
       if (worker.id === me) return worker

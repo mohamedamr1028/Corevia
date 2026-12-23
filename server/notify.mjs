@@ -211,16 +211,24 @@ export function planNotifications(before, after, actor) {
 
 // ---------- salary advance requests
 
-/** Every CEO number in the setting, which may hold several separated by commas. */
-function ceoPhones(settings) {
-  const parts = String(settings?.ceoPhone ?? '').split(/[,،;\n]/)
+/**
+ * Every CEO number: the phone saved on each active admin-like login (Workers screen).
+ * The old Settings list is only used while no login has a number yet, so nothing goes quiet during the change.
+ */
+function ceoPhones(state) {
+  const own = (state?.users || [])
+    .filter((user) => user.active !== false && actsAs(state.customRoles, user.role) === 'admin')
+    .map((user) => normalizePhone(user.phone))
+    .filter(Boolean)
+  if (own.length) return [...new Set(own)]
+  const parts = String(state?.settings?.ceoPhone ?? '').split(/[,،;\n]/)
   return [...new Set(parts.map(normalizePhone).filter(Boolean))]
 }
 
 /** Tell the CEO about each advance a worker has just asked for. */
 export function planAdvanceRequests(before, after) {
   if (!before || !after) return []
-  const phones = ceoPhones(after.settings)
+  const phones = ceoPhones(after)
   if (!phones.length) return []
   const known = new Set((before.advances || []).map((item) => item.id))
   const fresh = (after.advances || []).filter((item) => item.status === 'pending' && !known.has(item.id))
@@ -243,7 +251,7 @@ export function planAdvanceRequests(before, after) {
 /** Tell the CEO about newly asked supplies, all from one save in one message. */
 export function planSupplyRequests(before, after, actor) {
   if (!before || !after || actsAs(after.customRoles, actor?.role) === 'admin') return []
-  const phones = ceoPhones(after.settings)
+  const phones = ceoPhones(after)
   if (!phones.length) return []
   const known = new Set((before.supplyRequests || []).map((item) => item.id))
   const fresh = (after.supplyRequests || []).filter((item) => item.status === 'pending' && !known.has(item.id))
@@ -265,7 +273,7 @@ export function planSupplyRequests(before, after, actor) {
 /** Tell the CEO about each newly added expense that waits for a decision. */
 export function planExpenseRequests(before, after, actor) {
   if (!before || !after || actsAs(after.customRoles, actor?.role) === 'admin') return []
-  const phones = ceoPhones(after.settings)
+  const phones = ceoPhones(after)
   if (!phones.length) return []
   const known = new Set((before.expenses || []).map((item) => item.id))
   const fresh = (after.expenses || []).filter((item) => item.status === 'pending' && !known.has(item.id))
@@ -395,5 +403,5 @@ export function sendDueReminders(state, sent) {
 /** Every staff and CEO number, so the sales bot can tell them apart from customers. */
 export function staffPhones(state) {
   const workers = (state?.workers || []).filter((worker) => worker.active !== false).map((worker) => normalizePhone(worker.phone))
-  return [...new Set([...workers, ...ceoPhones(state?.settings)].filter(Boolean))]
+  return [...new Set([...workers, ...ceoPhones(state)].filter(Boolean))]
 }

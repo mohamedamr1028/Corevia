@@ -26,6 +26,8 @@ export interface User {
   password: string
   active: boolean
   avatarColor: string
+  /** WhatsApp number of a CEO (an admin-like login). Told about advance, supply and expense requests. */
+  phone?: string
 }
 
 export interface Worker {

@@ -73,7 +73,7 @@ export function Workers() {
       active: person.user?.active ?? person.worker?.active ?? true,
       department: person.worker?.department ?? 'Assembly',
       team: person.worker?.team ?? 'Line A',
-      phone: person.worker?.phone ?? '',
+      phone: person.worker?.phone ?? person.user?.phone ?? '',
       monthlySalary: person.worker?.monthlySalary ?? 0,
     })
     setOpen(true)
@@ -185,7 +185,7 @@ export function Workers() {
                     <td className="cell-wrap">{person.user?.email || '—'}</td>
                     <td>{person.user ? <span className="badge info">{roleName(state.customRoles, person.user.role, language)}</span> : '—'}</td>
                     <td>{person.worker ? `${person.worker.department || '—'} · ${person.worker.team || '—'}` : '—'}</td>
-                    <td dir="ltr" style={{ textAlign: 'start' }}>{person.worker?.phone || <span className="muted">—</span>}</td>
+                    <td dir="ltr" style={{ textAlign: 'start' }}>{person.worker?.phone || person.user?.phone || <span className="muted">—</span>}</td>
                     <td><span className="money">{person.worker ? formatEGP(person.worker.monthlySalary ?? 0, state.settings.currency) : '—'}</span></td>
                     <td>
                       <span className={`badge ${active ? 'ok' : 'neutral'}`}>
@@ -254,6 +254,13 @@ export function Workers() {
               <option value="no">Inactive</option>
             </select>
           </div>
+          {!workFields && (
+            <div>
+              <label className="label">{t('phone')}</label>
+              <input className="field" style={{ width: '100%' }} type="tel" inputMode="tel" dir="ltr" autoComplete="off" placeholder="01012345678" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <div className="muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>This number gets the WhatsApp alerts for salary advance, supply and expense requests.</div>
+            </div>
+          )}
           {workFields && (
             <>
               <div>
