@@ -165,6 +165,8 @@ export function Tasks() {
   const lang = language
   const t = (key: string) => translate(lang, key)
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
+  // Someone who sees every task (an admin, a CEO, a supervisor) can narrow the page to the tasks on them.
+  const [mineOnly, setMineOnly] = useState(() => localStorage.getItem('tasksMineOnly') === '1')
   const [typeFilter] = useState<'all' | TaskType>('all') // setTypeFilter returns with the type filter
   const workerView = capability === 'worker'
   const [modal, setModal] = useState(false)
@@ -248,10 +250,10 @@ export function Tasks() {
       if (view === 'archive' ? !archived : archived) return false
       if (capability === 'worker' && !taskHasStarted(task, now)) return false
       if (typeFilter !== 'all' && task.type !== typeFilter) return false
-      if (workerView) return !!myWorker && taskAssignees(task).includes(myWorker.id)
+      if (workerView || (mineOnly && myWorker)) return !!myWorker && taskAssignees(task).includes(myWorker.id)
       return true
     })
-  }, [state.tasks, typeFilter, workerView, capability, myWorker, view, now])
+  }, [state.tasks, typeFilter, workerView, mineOnly, capability, myWorker, view, now])
 
   function names(ids: string[]) {
     if (!ids.length) return t('unassigned')
@@ -623,6 +625,22 @@ export function Tasks() {
           <option value="general">{t('general')}</option>
         </select>
         */}
+        {!workerView && myWorker && (
+          <div style={{ display: 'flex', gap: 8 }} role="group" aria-label={t('tasks')}>
+            {([false, true] as const).map((mine) => (
+              <button
+                key={String(mine)}
+                className={`btn btn-sm ${mineOnly === mine ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => {
+                  setMineOnly(mine)
+                  localStorage.setItem('tasksMineOnly', mine ? '1' : '0')
+                }}
+              >
+                {mine ? t('myTasks') : t('allTasks')}
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className={`btn btn-sm ${view === 'board' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setView('board')}>
             <LayoutGrid size={15} /> {t('board')}
