@@ -155,13 +155,23 @@ export function keptAmounts(assigneeIds: string[], lines?: PersonAmount[]) {
   return (lines ?? []).filter((line) => assigneeIds.includes(line.workerId) && line.amount > 0)
 }
 
-export function keptManager(assigneeIds: string[], managerId?: string) {
-  if (assigneeIds.length < 2 || !managerId || !assigneeIds.includes(managerId)) return undefined
-  return managerId
+/** Managers only exist when two or more people share a task, and each must be one of them. */
+export function keptManagers(assigneeIds: string[], managerIds?: string[]) {
+  if (assigneeIds.length < 2) return undefined
+  const kept = [...new Set(managerIds ?? [])].filter((id) => assigneeIds.includes(id))
+  return kept.length ? kept : undefined
+}
+
+/** Everyone who manages a task. Older tasks kept a single managerId. */
+export function taskManagers(task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'managerId' | 'managerIds'>) {
+  const assigned = taskAssignees(task)
+  if (assigned.length < 2) return []
+  const ids = task.managerIds ?? (task.managerId ? [task.managerId] : [])
+  return ids.filter((id) => assigned.includes(id))
 }
 
 export function canMoveTask(
-  task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'managerId'>,
+  task: Pick<Task, 'assigneeIds' | 'assigneeId' | 'managerId' | 'managerIds'>,
   userId: string | undefined,
   workers: { id: string; userId?: string }[],
   capability: string,
@@ -173,7 +183,8 @@ export function canMoveTask(
   if (!mine) return false
   const assigned = taskAssignees(task)
   if (assigned.length && !assigned.includes(mine.id)) return false
-  if (task.managerId && assigned.length > 1) return task.managerId === mine.id
+  const managers = taskManagers(task)
+  if (managers.length) return managers.includes(mine.id)
   return true
 }
 

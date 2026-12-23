@@ -123,7 +123,9 @@ export interface TaskFollowUp {
   templateId?: string
   /** This step's own due time. Its bonus or penalty is judged from this, not the task before it. */
   dueDate?: string
-  /** Set only when this step has more than one assignee. That person is the only worker who can move it. */
+  /** Set only when this step has more than one assignee. Only these people can move it. */
+  managerIds?: string[]
+  /** Legacy single manager. Read through taskManagers. */
   managerId?: string
   bonuses?: PersonAmount[]
   penalties?: PersonAmount[]
@@ -356,7 +358,9 @@ export interface Task extends MediaNote {
   /** Legacy single assignee. Prefer assigneeIds. */
   assigneeId?: string
   assigneeIds?: string[]
-  /** Set only when more than one person is assigned. That person is the only worker who can move the task. */
+  /** Set only when more than one person is assigned. Only these people can move the task. */
+  managerIds?: string[]
+  /** Legacy single manager. Read through taskManagers. */
   managerId?: string
   /** Blank means this task has no bonus. Each assigned person can have a different amount. */
   bonuses?: PersonAmount[]

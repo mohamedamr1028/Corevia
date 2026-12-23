@@ -3,10 +3,11 @@ import { format } from 'date-fns'
 import { ar as arLocale, enUS } from 'date-fns/locale'
 import { Archive, LayoutGrid, List, Mic, Plus, Square } from 'lucide-react'
 import { Modal } from '../components/Modal'
-import { RecipeTable } from '../components/RecipeTable'
+// Hidden for now until tasks are integrated with the BOM: Recipe table
+// import { RecipeTable } from '../components/RecipeTable'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
-import { canMoveTask, isWeeklyArchived, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
+import { canMoveTask, isWeeklyArchived, taskManagers, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
 import type { Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
 
 const columns: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'done']
@@ -147,7 +148,7 @@ const emptyForm = {
   startTime: '',
   dueDate: '',
   dueTime: '',
-  managerId: '',
+  managerIds: [] as string[],
   bonuses: [] as { workerId: string; amount: number }[],
   penalties: [] as { workerId: string; amount: number }[],
   followUps: [] as TaskFollowUp[],
@@ -159,11 +160,11 @@ const emptyForm = {
 }
 
 export function Tasks() {
-  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, extendDeadline, removeFollowUp } = useApp()
+  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, extendDeadline, removeFollowUp } = useApp()
   const lang = language
   const t = (key: string) => translate(lang, key)
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
-  const [typeFilter, setTypeFilter] = useState<'all' | TaskType>('all')
+  const [typeFilter] = useState<'all' | TaskType>('all') // setTypeFilter returns with the type filter
   const workerView = capability === 'worker'
   const [modal, setModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -180,6 +181,11 @@ export function Tasks() {
   const [reviewAmounts, setReviewAmounts] = useState<Record<string, string>>({})
   const [extendTo, setExtendTo] = useState<Record<string, { date: string; time: string }>>({})
   const [extendError, setExtendError] = useState<Record<string, string>>({})
+  const [undoError, setUndoError] = useState('')
+  const [blockedDraft, setBlockedDraft] = useState({ name: '', quantity: '' })
+  const [blockedError, setBlockedError] = useState('')
+  const [helper, setHelper] = useState<Record<string, { workerId: string; amount: string }>>({})
+  const [helperError, setHelperError] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<Task | null>(null)
   const [photoView, setPhotoView] = useState<string | null>(null)
   const [moveStatus, setMoveStatus] = useState<TaskStatus | null>(null)
@@ -290,7 +296,7 @@ export function Tasks() {
       relatedItemId: form.relatedItemId || undefined,
       startDate: form.startDate ? new Date(`${form.startDate}T${form.startTime || '00:00'}`).toISOString() : undefined,
       dueDate: form.dueDate && form.dueTime ? new Date(`${form.dueDate}T${form.dueTime}`).toISOString() : undefined,
-      managerId: form.managerId || undefined,
+      managerIds: form.managerIds.length ? form.managerIds : undefined,
       bonuses: form.bonuses,
       penalties: form.penalties,
       followUps: form.followUps
@@ -331,10 +337,10 @@ export function Tasks() {
         const due = splitDue(toLocalInput(task.dueDate))
         return { startDate: start.date, startTime: start.time, dueDate: due.date, dueTime: due.time }
       })(),
-      managerId: task.managerId ?? '',
+      managerIds: taskManagers(task),
       bonuses: task.bonuses ?? [],
       penalties: task.penalties ?? [],
-      followUps: (task.followUps ?? []).map((step) => ({ ...step, dueDate: toLocalInput(step.dueDate) })),
+      followUps: (task.followUps ?? []).map((step) => ({ ...step, managerIds: taskManagers(step), dueDate: toLocalInput(step.dueDate) })),
       templateId: task.templateId ?? '',
       recipeId: task.recipeId ?? '',
       attachments: taskPhotos(task),
@@ -375,11 +381,12 @@ export function Tasks() {
       return {
         ...current,
         assigneeIds,
-        managerId: assigneeIds.length > 1 && assigneeIds.includes(current.managerId) ? current.managerId : '',
+        managerIds: assigneeIds.length > 1 ? current.managerIds.filter((item) => assigneeIds.includes(item)) : [],
       }
     })
   }
 
+  const workerNameOf = (id: string) => state.workers.find((worker) => worker.id === id)?.name ?? id
   const liveDetail = detail ? state.tasks.find((task) => task.id === detail.id) ?? detail : null
   const children = liveDetail ? state.tasks.filter((task) => task.parentTaskId === liveDetail.id) : []
 
@@ -524,6 +531,46 @@ export function Tasks() {
                         </div>
                       )}
                     </div>
+                    {(() => {
+                      const taken = decisions.map((item) => item.workerId)
+                      const choice = helper[task.id] ?? { workerId: '', amount: '' }
+                      const options = workers.filter((worker) => !taken.includes(worker.id))
+                      return (
+                        <div className="review-helper">
+                          <span className="review-helper-label">{t('rwHelper')}</span>
+                          <select className="select" value={choice.workerId} onChange={(e) => setHelper({ ...helper, [task.id]: { ...choice, workerId: e.target.value } })}>
+                            <option value="">{t('rwHelperPick')}</option>
+                            {options.map((worker) => (
+                              <option key={worker.id} value={worker.id}>{worker.name}</option>
+                            ))}
+                          </select>
+                          <input
+                            className="field"
+                            type="number"
+                            min={1}
+                            step="any"
+                            style={{ width: 110 }}
+                            aria-label={t('rwHelperGive')}
+                            placeholder={state.settings.currency}
+                            value={choice.amount}
+                            onChange={(e) => setHelper({ ...helper, [task.id]: { ...choice, amount: e.target.value } })}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={!choice.workerId || !(Number(choice.amount) > 0)}
+                            onClick={() => {
+                              const message = addHelperBonus(task.id, choice.workerId, Number(choice.amount))
+                              setHelperError({ ...helperError, [task.id]: message ? t(message) : '' })
+                              if (!message) setHelper({ ...helper, [task.id]: { workerId: '', amount: '' } })
+                            }}
+                          >
+                            {t('rwHelperGive')}
+                          </button>
+                          {helperError[task.id] && <span className="review-error">{helperError[task.id]}</span>}
+                        </div>
+                      )
+                    })()}
                   </article>
                 )
               })}
@@ -531,11 +578,13 @@ export function Tasks() {
         </section>
       )}
       <div className="toolbar">
+        {/* Hidden for now until tasks are integrated with the BOM: type filter.
         <select className="select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}>
           <option value="all">{t('allTypes')}</option>
           <option value="production">{t('production')}</option>
           <option value="general">{t('general')}</option>
         </select>
+        */}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className={`btn btn-sm ${view === 'board' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setView('board')}>
             <LayoutGrid size={15} /> {t('board')}
@@ -607,14 +656,16 @@ export function Tasks() {
                   <div className={`task-card status-${task.status}`} key={task.id} onClick={() => setDetail(task)}>
                     <h4>{task.title}</h4>
                     <div className="chips">
+                      {/* Hidden for now until tasks are integrated with the BOM: type and work kind.
                       <span className="chip">{task.type}</span>
                       <span className="chip">{task.activity ?? 'general'}</span>
+                      */}
                       {task.reward && <span className="chip">{t('reward')} · {rewardLabel(task)}</span>}
                       {(task.followUps?.length ?? 0) > 0 && <span className="chip">+{task.followUps!.length}</span>}
                     </div>
                     <div className="muted" style={{ fontSize: '0.78rem', marginTop: 8 }}>
                       {names(taskAssignees(task))}
-                      {task.managerId ? ` · ${t('manager')} ${state.workers.find((worker) => worker.id === task.managerId)?.name ?? ''}` : ''}
+                      {taskManagers(task).length ? ` · ${t(taskManagers(task).length > 1 ? 'managers' : 'manager')} ${names(taskManagers(task))}` : ''}
                     </div>
                     {(task.dueDate || (task.startDate && !taskHasStarted(task, now))) && (
                       <div className="task-when">
@@ -641,8 +692,10 @@ export function Tasks() {
               <thead>
                 <tr>
                   <th>{t('title')}</th>
+                  {/* Hidden for now until tasks are integrated with the BOM: type and work kind.
                   <th>{t('type')}</th>
                   <th>{t('activity')}</th>
+                  */}
                   <th>{t('assignees')}</th>
                   <th>{t('status')}</th>
                   <th>{t('startDate')}</th>
@@ -653,8 +706,10 @@ export function Tasks() {
                 {tasks.map((task) => (
                   <tr key={task.id} style={{ cursor: 'pointer' }} onClick={() => setDetail(task)}>
                     <td style={{ fontWeight: 600 }}>{task.title}</td>
+                    {/* Hidden for now until tasks are integrated with the BOM: type and work kind.
                     <td>{task.type}</td>
                     <td>{task.activity ?? 'general'}</td>
+                    */}
                     <td>{names(taskAssignees(task))}</td>
                     <td>{statusLabel(task.status, lang)}</td>
                     <td>{task.startDate ? format(new Date(task.startDate), 'dd MMM yyyy HH:mm') : '—'}</td>
@@ -685,6 +740,7 @@ export function Tasks() {
             <label className="label">{t('description')}</label>
             <textarea className="textarea" required value={fixedForm.description} onChange={(e) => setFixedForm({ ...fixedForm, description: e.target.value })} />
           </div>
+          {/* Hidden for now until tasks are integrated with the BOM: work kind and recipe (fixed task).
           <div>
             <label className="label">{t('activity')}</label>
             <select className="select" style={{ width: '100%' }} value={fixedForm.activity} onChange={(e) => setFixedForm({ ...fixedForm, activity: e.target.value as TaskActivity })}>
@@ -702,6 +758,7 @@ export function Tasks() {
               ))}
             </select>
           </div>
+          */}
           <div className="full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setFixedModal(false)}>{t('cancel')}</button>
             <button className="btn btn-primary" type="submit">{t('addFixed')}</button>
@@ -730,6 +787,7 @@ export function Tasks() {
             <label className="label">{t('description')}</label>
             <textarea className="textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
+          {/* Hidden for now until tasks are integrated with the BOM: Type and Work kind.
           <div>
             <label className="label">{t('type')}</label>
             <select className="select" style={{ width: '100%' }} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as TaskType })}>
@@ -746,6 +804,7 @@ export function Tasks() {
               <option value="testing">{t('activityTesting')}</option>
             </select>
           </div>
+          */}
           <div>
             <label className="label">{t('startDate')}</label>
             <input className="field" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
@@ -772,6 +831,7 @@ export function Tasks() {
               ))}
             </select>
           </div>
+          {/* Hidden for now until tasks are integrated with the BOM: Recipe.
           <div className="full">
             <label className="label">Recipe</label>
             <select className="select" style={{ width: '100%' }} value={form.recipeId} onChange={(e) => setForm({ ...form, recipeId: e.target.value })}>
@@ -784,6 +844,7 @@ export function Tasks() {
               <RecipeTable recipe={state.recipes.find((recipe) => recipe.id === form.recipeId)!} />
             )}
           </div>
+          */}
           {form.activity === 'inventory' && (
             <div className="full">
               <label className="label">{t('relatedItem')}</label>
@@ -812,14 +873,25 @@ export function Tasks() {
           </div>
           {form.assigneeIds.length > 1 && (
             <div className="full">
-              <label className="label">{t('manager')}</label>
+              <label className="label">{t('managers')}</label>
               <p className="muted" style={{ marginTop: 0 }}>{t('managerHint')}</p>
-              <select className="select" value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}>
-                <option value="">{t('noManager')}</option>
+              <div className="chips">
                 {form.assigneeIds.map((id) => (
-                  <option key={id} value={id}>{state.workers.find((worker) => worker.id === id)?.name ?? id}</option>
+                  <label key={id} className="chip" style={{ cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={form.managerIds.includes(id)}
+                      onChange={() =>
+                        setForm({
+                          ...form,
+                          managerIds: form.managerIds.includes(id) ? form.managerIds.filter((item) => item !== id) : [...form.managerIds, id],
+                        })
+                      }
+                    />{' '}
+                    {state.workers.find((worker) => worker.id === id)?.name ?? id}
+                  </label>
                 ))}
-              </select>
+              </div>
             </div>
           )}
           {form.assigneeIds.length > 0 && (
@@ -902,6 +974,7 @@ export function Tasks() {
                     setForm({ ...form, followUps })
                   }}
                 />
+                {/* Hidden for now until tasks are integrated with the BOM: Work kind (next step).
                 <select
                   className="select"
                   value={step.activity}
@@ -915,6 +988,7 @@ export function Tasks() {
                   <option value="inventory">{t('activityInventory')}</option>
                   <option value="testing">{t('activityTesting')}</option>
                 </select>
+                */}
                 <select
                   className="select"
                   value={step.templateId ?? ''}
@@ -939,6 +1013,7 @@ export function Tasks() {
                     <option key={template.id} value={template.id}>{template.title}</option>
                   ))}
                 </select>
+                {/* Hidden for now until tasks are integrated with the BOM: Recipe (next step).
                 <select
                   className="select"
                   value={step.recipeId ?? ''}
@@ -953,6 +1028,7 @@ export function Tasks() {
                     <option key={recipe.id} value={recipe.id}>{recipe.name}</option>
                   ))}
                 </select>
+                */}
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -974,7 +1050,7 @@ export function Tasks() {
                           followUps[index] = {
                             ...step,
                             assigneeIds,
-                            managerId: assigneeIds.length > 1 && step.managerId && assigneeIds.includes(step.managerId) ? step.managerId : undefined,
+                            managerIds: assigneeIds.length > 1 ? (step.managerIds ?? []).filter((id) => assigneeIds.includes(id)) : undefined,
                           }
                           setForm({ ...form, followUps })
                         }}
@@ -984,21 +1060,24 @@ export function Tasks() {
                   ))}
                 </div>
                 {step.assigneeIds.length > 1 && (
-                  <select
-                    className="select"
-                    style={{ gridColumn: '1 / -1' }}
-                    value={step.managerId ?? ''}
-                    onChange={(e) => {
-                      const followUps = [...form.followUps]
-                      followUps[index] = { ...step, managerId: e.target.value || undefined }
-                      setForm({ ...form, followUps })
-                    }}
-                  >
-                    <option value="">{t('noManager')}</option>
+                  <div className="chips" style={{ gridColumn: '1 / -1' }}>
+                    <span className="muted">{t('managers')}:</span>
                     {step.assigneeIds.map((id) => (
-                      <option key={id} value={id}>{workers.find((worker) => worker.id === id)?.name ?? id}</option>
+                      <label key={id} className="chip" style={{ cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={(step.managerIds ?? []).includes(id)}
+                          onChange={() => {
+                            const followUps = [...form.followUps]
+                            const current = step.managerIds ?? []
+                            followUps[index] = { ...step, managerIds: current.includes(id) ? current.filter((item) => item !== id) : [...current, id] }
+                            setForm({ ...form, followUps })
+                          }}
+                        />{' '}
+                        {workers.find((worker) => worker.id === id)?.name ?? id}
+                      </label>
                     ))}
-                  </select>
+                  </div>
                 )}
                 {step.assigneeIds.length > 0 && (
                   <div className="stack" style={{ gridColumn: '1 / -1' }}>
@@ -1111,55 +1190,140 @@ export function Tasks() {
         </form>
       </Modal>
 
-      <Modal open={!!liveDetail} title={liveDetail?.title ?? t('tasks')} onClose={() => setDetail(null)}>
+      <Modal wide open={!!liveDetail} title={liveDetail?.title ?? t('tasks')} onClose={() => setDetail(null)}>
         {liveDetail && (
-          <div className="stack">
-            {isAdmin && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(liveDetail)}>{t('editTask')}</button>
+          <div className="task-detail">
+            <header className="td-hero">
+              <div className="td-badges">
+                <span className={`td-status status-${liveDetail.status}`}>{statusLabel(liveDetail.status, lang)}</span>
+                {liveDetail.reward && (
+                  <span className={`badge ${liveDetail.reward.kind === 'penalty' ? 'danger' : 'ok'}`}>
+                    {liveDetail.reward.kind === 'penalty' ? t('rwLate') : t('rwOnTime')} · {rewardLabel(liveDetail)}
+                  </span>
+                )}
+                {isWeeklyArchived(liveDetail) && <span className="badge neutral">{t('archivedOn')}</span>}
               </div>
-            )}
-            {liveDetail.description.trim() && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{liveDetail.description}</p>}
-            <div className="chips">
-              <span className="chip">{liveDetail.type}</span>
-              <span className="chip">{liveDetail.activity ?? 'general'}</span>
-              <span className="chip">{names(taskAssignees(liveDetail))}</span>
-              {liveDetail.managerId && taskAssignees(liveDetail).length > 1 && (
-                <span className="chip">{t('manager')} · {state.workers.find((worker) => worker.id === liveDetail.managerId)?.name}</span>
+              {isAdmin && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(liveDetail)}>{t('editTask')}</button>
               )}
-              {liveDetail.reward && (
-                <span className="chip">
-                  {liveDetail.reward.kind === 'penalty' ? t('rwLate') : t('rwOnTime')} · {rewardLabel(liveDetail)}
-                </span>
+            </header>
+            {liveDetail.description.trim() && <p className="td-description">{liveDetail.description}</p>}
+            {/* Hidden for now until tasks are integrated with the BOM: type and work kind.
+            <span className="chip">{liveDetail.type}</span>
+            <span className="chip">{liveDetail.activity ?? 'general'}</span>
+            */}
+            <div className="td-facts">
+              <div className="td-fact">
+                <span className="td-label">{t('assignees')}</span>
+                <div className="td-people">
+                  {taskAssignees(liveDetail).map((id) => (
+                    <span key={id} className="person-cell">
+                      <span className="avatar" aria-hidden="true">{workerNameOf(id).trim().charAt(0).toUpperCase()}</span>
+                      <strong>{workerNameOf(id)}</strong>
+                    </span>
+                  ))}
+                  {!taskAssignees(liveDetail).length && <span className="muted">—</span>}
+                </div>
+              </div>
+              {taskManagers(liveDetail).length > 0 && (
+                <div className="td-fact">
+                  <span className="td-label">{t(taskManagers(liveDetail).length > 1 ? 'managers' : 'manager')}</span>
+                  <div className="td-people">
+                    {taskManagers(liveDetail).map((id) => (
+                      <span key={id} className="person-cell">
+                        <span className="avatar" aria-hidden="true">{workerNameOf(id).trim().charAt(0).toUpperCase()}</span>
+                        <strong>{workerNameOf(id)}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
               )}
-              {liveDetail.startDate && !taskHasStarted(liveDetail, now) && (
-                <span className="chip">{t('starts')} {format(new Date(liveDetail.startDate), 'dd MMM yyyy HH:mm')}</span>
+              {liveDetail.startDate && (
+                <div className="td-fact">
+                  <span className="td-label">{t('startDate')}</span>
+                  <strong>{format(new Date(liveDetail.startDate), 'dd MMM yyyy HH:mm')}</strong>
+                </div>
               )}
-              {liveDetail.dueDate && <span className="chip">{format(new Date(liveDetail.dueDate), 'dd MMM yyyy HH:mm')}</span>}
-              {isWeeklyArchived(liveDetail) && <span className="chip">{t('archivedOn')}</span>}
+              {liveDetail.dueDate && (
+                <div className={`td-fact${liveDetail.status !== 'done' && new Date(liveDetail.dueDate).getTime() < now ? ' td-overdue' : ''}`}>
+                  <span className="td-label">{t('dueDateTime')}</span>
+                  <strong>{format(new Date(liveDetail.dueDate), 'dd MMM yyyy HH:mm')}</strong>
+                </div>
+              )}
             </div>
             {isWeeklyArchived(liveDetail) && <p className="muted" style={{ margin: 0 }}>{t('putBack')}</p>}
-            {liveDetail.status === 'blocked' && !!liveDetail.missingSupplies?.length && (
-              <div>
-                <strong>{t('missingSupplies')}</strong>
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-                  {liveDetail.missingSupplies.map((item, index) => (
-                    <li key={index}>{item.quantity ? `${item.name} × ${item.quantity}` : item.name}</li>
-                  ))}
-                </ul>
-              </div>
+            {liveDetail.status === 'blocked' && (
+              <section className="td-card td-card-warn">
+                <h4 className="td-title">{t('missingSupplies')}</h4>
+                {!!liveDetail.missingSupplies?.length && (
+                  <ul style={{ margin: 0, paddingLeft: 18 }}>
+                    {liveDetail.missingSupplies.map((item, index) => (
+                      <li key={index}>{item.quantity ? `${item.name} × ${item.quantity}` : item.name}</li>
+                    ))}
+                  </ul>
+                )}
+                {canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
+                  <form
+                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      const message = addMissingSupply(liveDetail.id, blockedDraft.name, blockedDraft.quantity)
+                      setBlockedError(message ? t(message) : '')
+                      if (!message) setBlockedDraft({ name: '', quantity: '' })
+                    }}
+                  >
+                    <input className="field" style={{ flex: '1 1 160px' }} placeholder={t('supplyName')} value={blockedDraft.name} onChange={(e) => setBlockedDraft({ ...blockedDraft, name: e.target.value })} />
+                    <input className="field" style={{ width: 120 }} placeholder={t('supplyQty')} value={blockedDraft.quantity} onChange={(e) => setBlockedDraft({ ...blockedDraft, quantity: e.target.value })} />
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={!blockedDraft.name.trim()}>{t('addSupply')}</button>
+                  </form>
+                )}
+                {blockedError && <p className="alert-banner" style={{ margin: 0 }}>{blockedError}</p>}
+                <p className="muted" style={{ margin: 0 }}>{t('blockedSupplyHint')}</p>
+              </section>
             )}
             {liveDetail.reward && rewardDecisions(liveDetail).length > 0 && (
-              <div className="stack">
+              <section className="td-card">
+                <h4 className="td-title">{t('reward')}</h4>
                 {rewardDecisions(liveDetail).map((decision) => (
-                  <div key={decision.workerId} className="toolbar">
-                    <span>{state.workers.find((worker) => worker.id === decision.workerId)?.name ?? decision.workerId}</span>
-                    <span className="chip">
+                  <div key={decision.workerId} className="td-decision">
+                    <span className="person-cell">
+                      <span className="avatar" aria-hidden="true">{workerNameOf(decision.workerId).trim().charAt(0).toUpperCase()}</span>
+                      <strong>{workerNameOf(decision.workerId)}</strong>
+                    </span>
+                    <span className={`badge ${decision.status === 'pending' ? 'warn' : decision.status === 'rejected' ? 'neutral' : (decision.kind ?? liveDetail.reward!.kind) === 'bonus' ? 'ok' : 'danger'}`}>
                       {decision.status === 'pending' ? decision.status : `${decision.kind ?? liveDetail.reward!.kind} · ${state.settings.currency} ${decision.amount ?? liveDetail.reward!.amount} · ${decision.status}`}
                     </span>
+                    {isAdmin && decision.status !== 'pending' && (
+                      <span style={{ display: 'inline-flex', gap: 8, marginInlineStart: 'auto' }}>
+                        {decision.status === 'approved' && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => {
+                              if (!window.confirm(t('rwConfirmRemove'))) return
+                              const message = undoReward(liveDetail.id, decision.workerId, 'rejected')
+                              setUndoError(message ? t(message) : '')
+                            }}
+                          >
+                            {t('rwRemove')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            const message = undoReward(liveDetail.id, decision.workerId, 'pending')
+                            setUndoError(message ? t(message) : '')
+                          }}
+                        >
+                          {t('rwReopen')}
+                        </button>
+                      </span>
+                    )}
                   </div>
                 ))}
-              </div>
+                {undoError && <p className="alert-banner" style={{ margin: 0 }}>{undoError}</p>}
+              </section>
             )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
               {taskPhotos(liveDetail).map((src, index) => (
@@ -1184,6 +1348,7 @@ export function Tasks() {
                 ))}
               </div>
             )}
+            {/* Hidden for now until tasks are integrated with the BOM: recipe.
             {state.recipes.find((recipe) => recipe.id === liveDetail.recipeId) && (
               <div>
                 <h4 style={{ margin: '0 0 8px' }}>
@@ -1192,15 +1357,18 @@ export function Tasks() {
                 <RecipeTable recipe={state.recipes.find((recipe) => recipe.id === liveDetail.recipeId)!} />
               </div>
             )}
+            */}
             {(liveDetail.followUps?.length ?? 0) > 0 && (
-              <div>
-                <strong>{t('followUps')}</strong>
-                <ol>
+              <section className="td-card">
+                <h4 className="td-title">{t('followUps')}</h4>
+                <ol className="td-steps">
                   {liveDetail.followUps!.map((step, index) => (
                     <li key={index}>
                       {step.title}
                       {step.dueDate ? ` · ${t('due')} ${format(new Date(step.dueDate), 'dd MMM yyyy HH:mm')}` : ''}
+                      {/* Hidden for now until tasks are integrated with the BOM: recipe.
                       {step.recipeId ? ` · ${state.recipes.find((recipe) => recipe.id === step.recipeId)?.name ?? 'recipe'}` : ''}
+                      */}
                       {index === 0 ? ' · drops into To Do when this task is done' : ' · drops into To Do after the step before it'}
                       {canCreate && (
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeFollowUp(liveDetail.id, index)}>
@@ -1210,7 +1378,7 @@ export function Tasks() {
                     </li>
                   ))}
                 </ol>
-              </div>
+              </section>
             )}
             {children.length > 0 && (
               <div className="muted">
@@ -1218,11 +1386,12 @@ export function Tasks() {
               </div>
             )}
             {canMoveTask(liveDetail, currentUser?.id, state.workers, capability) ? (
-            <div className="toolbar">
+            <div className="td-moves" role="group" aria-label={t('status')}>
               {columns.map((status) => (
                 <button
                   key={status}
-                  className={`btn btn-sm ${liveDetail.status === status || moveStatus === status ? 'btn-primary' : 'btn-ghost'}`}
+                  type="button"
+                  className={`td-move status-${status}${liveDetail.status === status || moveStatus === status ? ' active' : ''}`}
                   onClick={() => {
                     if (status === liveDetail.status) return
                     if (recording === 'move') {
@@ -1242,7 +1411,7 @@ export function Tasks() {
                 </button>
               ))}
             </div>
-            ) : liveDetail.managerId && taskAssignees(liveDetail).length > 1 ? (
+            ) : taskManagers(liveDetail).length > 0 ? (
               <p className="muted" style={{ margin: 0 }}>{t('managerOnly')}</p>
             ) : null}
             {moveStatus && canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
@@ -1383,8 +1552,8 @@ export function Tasks() {
               </div>
             )}
             {statusNote && <p className="alert-banner">{statusNote}</p>}
-            <div>
-              <h4 style={{ margin: '0 0 8px' }}>{t('history')}</h4>
+            <section className="td-card">
+              <h4 className="td-title">{t('history')}</h4>
               <div className="timeline">
                 {liveDetail.history.map((entry, idx) => (
                   <div className="timeline-item" key={idx}>
@@ -1421,7 +1590,7 @@ export function Tasks() {
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           </div>
         )}
       </Modal>

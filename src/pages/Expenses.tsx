@@ -117,7 +117,8 @@ export function Expenses() {
       <section className="panel panel-flush">
         <header className="panel-head">
           <h2 style={{ margin: 0 }}>{seesAll ? t('exAll') : t('exMine')}</h2>
-          <span className="badge warn">{waiting.length} {t('exWaitingCount')}</span>
+          <span className="badge warn">{waiting.length} {t('exWaitingCount')} · <span className="money">{formatEGP(stats.waiting, currency)}</span></span>
+          <span className="badge neutral">{t('exTotalNoRejected')}: <span className="money">{formatEGP(grand, currency)}</span></span>
           {seesAll && (
             <select className="select" style={{ marginLeft: 'auto' }} value={workerFilter} onChange={(e) => setWorkerFilter(e.target.value)}>
               <option value="">{t('exAllWorkers')}</option>

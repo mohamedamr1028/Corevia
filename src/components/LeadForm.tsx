@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
 import { useApp } from '../store/AppContext'
+import { actsAsAdmin } from '../lib/permissions'
 import type { Lead, LeadStatus, ServiceKind } from '../types'
 
 function leadPhotos(lead?: Pick<Lead, 'attachments' | 'photoDataUrl'>) {
@@ -161,7 +162,7 @@ export function LeadForm({ onDone, lead }: { onDone: (appointmentAt?: string) =>
             <option key={worker.id} value={worker.id}>{worker.name} · {worker.team}</option>
           ))}
           {state.users
-            .filter((user) => user.active && user.role !== 'admin' && !linkedUsers.has(user.id))
+            .filter((user) => user.active && !actsAsAdmin(state.customRoles, user.role) && !linkedUsers.has(user.id))
             .map((user) => (
               <option key={user.id} value={`user:${user.id}`}>{user.name} · login</option>
             ))}

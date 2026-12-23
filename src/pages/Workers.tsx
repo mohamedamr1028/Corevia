@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { Modal } from '../components/Modal'
 import { useApp } from '../store/AppContext'
-import { ROLES, roleName } from '../lib/permissions'
+import { ROLES, actsAsAdmin, roleName } from '../lib/permissions'
 import { formatEGP, roleLabel } from '../lib/utils'
 import { translate } from '../i18n'
 import { normalizePhone } from '../lib/phone'
@@ -50,7 +50,7 @@ export function Workers() {
   ]
 
   const loginFields = isAdmin
-  const workFields = form.role !== 'admin'
+  const workFields = !actsAsAdmin(state.customRoles, form.role)
 
   function openCreate() {
     setEditing(null)
@@ -135,7 +135,7 @@ export function Workers() {
             <tbody>
               {people.map((person) => {
                 const active = person.user?.active ?? person.worker?.active ?? false
-                const canEditRow = canEdit && (isAdmin || person.user?.role !== 'admin')
+                const canEditRow = canEdit && (isAdmin || !actsAsAdmin(state.customRoles, person.user?.role))
                 return (
                   <tr key={person.key}>
                     <td style={{ fontWeight: 700 }}>{person.name}</td>

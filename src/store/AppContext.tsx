@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { SEED } from '../data/seed'
 import { mergeLiveState } from '../lib/sync'
-import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManager, personAmount, recipeShortages, rewardDecisions, rewardFromPlan, taskAssignees, taskFinishedAt, uid, workerPayrollAdjustments, workerPayrollExpenses,
+import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManagers, personAmount, recipeShortages, rewardDecisions, rewardFromPlan, rewardWaiting, taskAssignees, taskFinishedAt, taskManagers, uid, workerPayrollAdjustments, workerPayrollExpenses,
   advancesDue,
   directAdjustments,
 } from '../lib/utils'
@@ -23,6 +23,8 @@ import type {
   Role,
   StockTxnType,
   Task,
+  CustomRole,
+  RewardDecision,
   TaskReward,
   TaskActivity,
   TaskFollowUp,
@@ -66,7 +68,7 @@ type TaskInput = {
   followUps: TaskFollowUp[]
   templateId?: string
   recipeId?: string
-  managerId?: string
+  managerIds?: string[]
   bonuses?: { workerId: string; amount: number }[]
   penalties?: { workerId: string; amount: number }[]
   attachments?: string[]
@@ -96,6 +98,9 @@ type AppContextValue = {
   extendDeadline: (taskId: string, dueIso: string) => string | null
   archiveWeeklyDoneTasks: () => void
   decideReward: (taskId: string, status: 'approved' | 'rejected', workerId?: string, kind?: 'bonus' | 'penalty', amount?: number) => void
+  undoReward: (taskId: string, workerId: string, to: 'rejected' | 'pending') => string | null
+  /** Admin gives a bonus to someone who helped but was not assigned. Returns a text key on failure. */
+  addHelperBonus: (taskId: string, workerId: string, amount: number) => string | null
   upsertRecipe: (recipe: Omit<Recipe, 'id'> & { id?: string }) => void
   releaseOrder: (orderId: string) => void
   createOrder: (recipeId: string, quantity: number) => void
@@ -114,6 +119,8 @@ type AppContextValue = {
   addPayAdjustment: (input: { workerId: string; kind: 'bonus' | 'penalty'; amount: number; date: string; reason: string }) => void
   removePayAdjustment: (id: string) => void
   requestSupply: (input: { name: string; quantity: string; note: string }) => string | null
+  /** Adds one more missing item to a task that is already blocked, and asks for it on the supplies screen. */
+  addMissingSupply: (taskId: string, name: string, quantity: string) => string | null
   removeSupply: (id: string) => void
   addExpense: (input: { workerId?: string; amount: number; date: string; note: string }) => string | null
   decideExpense: (id: string, status: 'approved' | 'rejected') => void
@@ -160,8 +167,8 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-function syncWorkerForUser(workers: Worker[], user: User): Worker[] {
-  if (user.role === 'admin') return workers
+function syncWorkerForUser(workers: Worker[], user: User, customRoles: CustomRole[] = []): Worker[] {
+  if (actsAs(customRoles, user.role) === 'admin') return workers
   const linked = workers.find((worker) => worker.userId === user.id)
   if (linked) {
     return workers.map((worker) =>
@@ -186,7 +193,7 @@ function syncWorkerForUser(workers: Worker[], user: User): Worker[] {
 
 function withWorkerLogins(state: AppState): AppState {
   let workers = state.workers
-  for (const user of state.users) workers = syncWorkerForUser(workers, user)
+  for (const user of state.users) workers = syncWorkerForUser(workers, user, state.customRoles)
   return { ...state, workers }
 }
 
@@ -604,7 +611,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           type: input.type,
           status: 'todo',
           assigneeIds: input.assigneeIds,
-          managerId: keptManager(input.assigneeIds, input.managerId),
+          managerIds: keptManagers(input.assigneeIds, input.managerIds), managerId: undefined,
           bonuses: keptAmounts(input.assigneeIds, input.bonuses),
           penalties: keptAmounts(input.assigneeIds, input.penalties),
           activity: input.activity,
@@ -614,7 +621,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           relatedItemId: input.activity === 'inventory' ? input.relatedItemId : undefined,
           followUps: input.followUps.map((step) => ({
             ...step,
-            managerId: keptManager(step.assigneeIds, step.managerId),
+            managerIds: keptManagers(step.assigneeIds, step.managerIds), managerId: undefined,
             bonuses: keptAmounts(step.assigneeIds, step.bonuses),
             penalties: keptAmounts(step.assigneeIds, step.penalties),
           })),
@@ -664,7 +671,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     description: input.description.trim(),
                     type: input.type,
                     assigneeIds: input.assigneeIds,
-                    managerId: keptManager(input.assigneeIds, input.managerId),
+                    managerIds: keptManagers(input.assigneeIds, input.managerIds), managerId: undefined,
                     bonuses: keptAmounts(input.assigneeIds, input.bonuses),
                     penalties: keptAmounts(input.assigneeIds, input.penalties),
                     activity: input.activity,
@@ -673,7 +680,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     relatedItemId: input.activity === 'inventory' ? input.relatedItemId : undefined,
                     followUps: input.followUps.map((step) => ({
                       ...step,
-                      managerId: keptManager(step.assigneeIds, step.managerId),
+                      managerIds: keptManagers(step.assigneeIds, step.managerIds), managerId: undefined,
                       bonuses: keptAmounts(step.assigneeIds, step.bonuses),
                       penalties: keptAmounts(step.assigneeIds, step.penalties),
                     })),
@@ -731,7 +738,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const assigned = taskAssignees(current)
         const mine = state.workers.some((w) => assigned.includes(w.id) && w.userId === currentUser.id)
         if (cap === 'worker' && assigned.length && !mine) return 'This task is not assigned to you'
-        if (current.managerId && assigned.length > 1) return 'Only the manager can move this task'
+        if (taskManagers(current).length) return 'Only a manager can move this task'
         return 'You cannot move this task'
       }
       const followUps = current.followUps ?? []
@@ -810,7 +817,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             type: next.type ?? current.type,
             status: 'todo',
             assigneeIds: next.assigneeIds,
-            managerId: keptManager(next.assigneeIds, next.managerId),
+            managerIds: keptManagers(next.assigneeIds, next.managerIds ?? (next.managerId ? [next.managerId] : undefined)), managerId: undefined,
             bonuses: keptAmounts(next.assigneeIds, next.bonuses),
             penalties: keptAmounts(next.assigneeIds, next.penalties),
             activity: next.activity,
@@ -1131,6 +1138,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
           workerName ? `${status} reward on ${taskId} for ${workerName}` : `${status} reward on ${taskId}`,
         )
       })
+    },
+
+    /** Admin rewards someone who helped on a task without being assigned to it. The bonus is approved on the spot. */
+    addHelperBonus(taskId, workerId, amount) {
+      if (!currentUser || cap !== 'admin') return 'Not allowed'
+      const task = state.tasks.find((item) => item.id === taskId)
+      if (!task?.reward || !rewardWaiting(task)) return 'Not allowed'
+      const worker = state.workers.find((item) => item.id === workerId && item.active)
+      if (!worker) return 'Not allowed'
+      if (!(amount > 0)) return 'rwHelperAmount'
+      if (rewardDecisions(task).some((item) => item.workerId === workerId)) return 'rwHelperExists'
+      const at = new Date().toISOString()
+      setState((s) => {
+        const tasks = s.tasks.map((item): Task => {
+          if (item.id !== taskId || !item.reward) return item
+          const decision: RewardDecision = { workerId, status: 'approved', kind: 'bonus', amount, decidedBy: currentUser.id, decidedAt: at }
+          return {
+            ...item,
+            reward: { ...item.reward, decisions: [...rewardDecisions(item), decision] },
+            updatedAt: at,
+            history: [...item.history, { at, text: `Admin gave a bonus to ${worker.name}, who helped without being assigned · ${amount}`, userId: currentUser.id }],
+          }
+        })
+        return pushAudit({ ...s, tasks }, currentUser.id, 'TASK_REWARD_HELPER', 'tasks', `helper bonus on ${taskId} for ${worker.name}`)
+      })
+      return null
+    },
+
+    /** Admin takes back a decision on a bonus or penalty: remove it from pay, or send it back to review. */
+    undoReward(taskId, workerId, to) {
+      if (!currentUser || cap !== 'admin') return 'Not allowed'
+      const task = state.tasks.find((item) => item.id === taskId)
+      if (!task?.reward) return 'Not allowed'
+      const decision = rewardDecisions(task).find((item) => item.workerId === workerId)
+      if (!decision || decision.status === 'pending') return 'Not allowed'
+      if (to === 'rejected' && decision.status === 'rejected') return 'Not allowed'
+      const when = decision.decidedAt || task.reward.decidedAt || task.reward.raisedAt || ''
+      // A month that is already saved in payroll is closed: changing it would not match what was paid.
+      if (state.payrollRuns.some((run) => when.startsWith(run.period) && run.lines.some((line) => line.workerId === workerId))) return 'rwInPayroll'
+      const at = new Date().toISOString()
+      const workerName = state.workers.find((worker) => worker.id === workerId)?.name ?? workerId
+      setState((s) => {
+        const tasks = s.tasks.map((item): Task => {
+          if (item.id !== taskId || !item.reward) return item
+          const next = rewardDecisions(item).map((entry): RewardDecision => {
+            if (entry.workerId !== workerId) return entry
+            if (to === 'pending') return { workerId: entry.workerId, status: 'pending', kind: entry.kind, amount: entry.amount }
+            return { ...entry, status: 'rejected', decidedBy: currentUser.id, decidedAt: at }
+          })
+          const waiting = next.some((entry) => entry.status === 'pending')
+          const anyApproved = next.some((entry) => entry.status === 'approved')
+          const status: TaskReward['status'] = waiting ? 'pending' : anyApproved ? 'approved' : 'rejected'
+          const label = decision.kind ?? item.reward.kind
+          return {
+            ...item,
+            reward: { ...item.reward, decisions: next, status, decidedBy: waiting ? item.reward.decidedBy : currentUser.id, decidedAt: waiting ? item.reward.decidedAt : at },
+            updatedAt: at,
+            history: [
+              ...item.history,
+              { at, text: to === 'pending' ? `Admin sent the ${label} for ${workerName} back to review` : `Admin removed the ${label} for ${workerName}`, userId: currentUser.id },
+            ],
+          }
+        })
+        return pushAudit({ ...s, tasks }, currentUser.id, 'TASK_REWARD_UNDO', 'tasks', `${to === 'pending' ? 'reopened' : 'removed'} reward on ${taskId} for ${workerName}`)
+      })
+      return null
     },
 
     removeFollowUp(taskId, index) {
@@ -1548,6 +1621,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
           `Removed salary advance request ${item.amount}`,
         )
       })
+    },
+
+    addMissingSupply(taskId, name, quantity) {
+      if (!currentUser) return 'exErrNotAllowed'
+      const task = state.tasks.find((item) => item.id === taskId)
+      if (!task || task.status !== 'blocked') return 'spErrNotBlocked'
+      if (!canMoveTask(task, currentUser.id, state.workers, cap)) return 'exErrNotAllowed'
+      const item = name.trim()
+      if (!item) return 'spErrName'
+      const qty = quantity.trim() || undefined
+      if ((task.missingSupplies ?? []).some((entry) => entry.name.toLowerCase() === item.toLowerCase() && (entry.quantity ?? '') === (qty ?? ''))) return 'spErrDuplicate'
+      const at = new Date().toISOString()
+      setState((s) => {
+        const tasks = s.tasks.map((entry): Task =>
+          entry.id === taskId
+            ? {
+                ...entry,
+                missingSupplies: [...(entry.missingSupplies ?? []), { name: item, quantity: qty }],
+                updatedAt: at,
+                history: [
+                  ...entry.history,
+                  { at, text: `Added a missing item: ${qty ? `${item} × ${qty}` : item}`, userId: currentUser.id, supplies: [{ name: item, quantity: qty }] },
+                ],
+              }
+            : entry,
+        )
+        const request: SupplyRequest = {
+          id: uid('sup'),
+          taskId,
+          taskTitle: task.title,
+          name: item,
+          quantity: qty,
+          reportedBy: currentUser.id,
+          reportedAt: at,
+          status: 'pending',
+          updatedAt: at,
+        }
+        return pushAudit({ ...s, tasks, supplyRequests: [request, ...(s.supplyRequests ?? [])] }, currentUser.id, 'SUPPLY_REQUEST', 'supplies', `Missing ${item} on task ${taskId}`)
+      })
+      return null
     },
 
     requestSupply({ name, quantity, note }) {
@@ -2082,7 +2195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let workers = s.workers
         const linked = (input.workerId ? workers.find((worker) => worker.id === input.workerId) : undefined)
           ?? (user ? workers.find((worker) => worker.userId === user.id) : undefined)
-        if (role === 'admin') {
+        if (actsAs(s.customRoles, role) === 'admin') {
           if (linked) {
             workers = workers.map((worker) => (
               worker.id === linked.id ? { ...worker, name, active: false } : worker
@@ -2133,7 +2246,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ? s.users.map((u) => (u.id === existing.id ? user : u))
           : [user, ...s.users]
         return pushAudit(
-          { ...s, users, workers: syncWorkerForUser(s.workers, user) },
+          { ...s, users, workers: syncWorkerForUser(s.workers, user, s.customRoles) },
           currentUser.id,
           existing ? 'USER_UPDATE' : 'USER_CREATE',
           'users',

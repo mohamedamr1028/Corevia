@@ -6,6 +6,7 @@
 //   WHATSAPP_NOTIFY_KEY  the same value as NOTIFY_API_KEY on Corevia-Bot
 //   PUBLIC_URL           (optional) this app's address, added to the message as a link
 
+import { actsAs } from './privacy.mjs'
 /** Keep this in step with src/lib/phone.ts. */
 export function normalizePhone(raw) {
   let digits = String(raw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\D/g, '')
@@ -19,6 +20,19 @@ export function normalizePhone(raw) {
 }
 
 const assigneesOf = (task) => (task.assigneeIds?.length ? task.assigneeIds : task.assigneeId ? [task.assigneeId] : [])
+
+/** Everyone who manages a task. Older tasks kept a single managerId. Managers only count when two or more people share it. */
+function managersOf(task) {
+  const assigned = assigneesOf(task)
+  if (assigned.length < 2) return []
+  const ids = Array.isArray(task.managerIds) ? task.managerIds : task.managerId ? [task.managerId] : []
+  return ids.filter((id) => assigned.includes(id))
+}
+
+/** Arabic for "Sara is the one who", or "one of the managers (Sara, Omar) is the one who". */
+function whoMoves(managerNames) {
+  return managerNames.length > 1 ? `أحد المسؤولين (${managerNames.join('، ')}) هو من` : `${managerNames[0] || 'المسؤول'} هو من`
+}
 const amountFor = (lines, workerId) => lines?.find((line) => line.workerId === workerId)?.amount ?? 0
 const isOpen = (task) => task.status !== 'done' && !task.archivedAt
 
@@ -52,8 +66,11 @@ export function buildMessage({ kind, worker, task, state, actorName }) {
 
   const assigned = assigneesOf(task)
   const others = assigned.filter((id) => id !== worker.id).map((id) => names.get(id)).filter(Boolean)
-  const managerId = assigned.length > 1 ? task.managerId : undefined
-  const iAmManager = !!managerId && managerId === worker.id
+  const managers = managersOf(task)
+  const iAmManager = managers.includes(worker.id)
+  const managerNames = managers.map((id) => names.get(id)).filter(Boolean)
+  const otherManagers = managers.filter((id) => id !== worker.id).map((id) => names.get(id)).filter(Boolean)
+  const mover = whoMoves(managerNames)
   const headline =
     kind === 'manager' ? 'أصبحت أنت المسؤول عن هذه المهمة' : kind === 'moved' ? 'تم تحويل مهمة إليك' : 'تم إسناد مهمة جديدة إليك'
 
@@ -61,8 +78,8 @@ export function buildMessage({ kind, worker, task, state, actorName }) {
   const details = String(task.description || '').trim()
   if (details) lines.push(`📝 التفاصيل: ${details.length > 200 ? `${details.slice(0, 200)}…` : details}`)
   if (others.length) lines.push(`👥 يعمل معك: ${others.join('، ')}`)
-  if (iAmManager) lines.push('👑 أنت المسؤول عن هذه المهمة')
-  else if (managerId && names.get(managerId)) lines.push(`👑 المسؤول عن المهمة: ${names.get(managerId)}`)
+  if (iAmManager) lines.push(otherManagers.length ? `👑 أنت مسؤول عن هذه المهمة مع: ${otherManagers.join('، ')}` : '👑 أنت المسؤول عن هذه المهمة')
+  else if (managerNames.length) lines.push(`👑 ${managerNames.length > 1 ? 'المسؤولون عن المهمة' : 'المسؤول عن المهمة'}: ${managerNames.join('، ')}`)
 
   const startsLater = task.startDate && new Date(task.startDate).getTime() > Date.now()
   if (startsLater) lines.push(`🕘 تبدأ: ${formatWhen(task.startDate, timeZone)}`)
@@ -75,16 +92,17 @@ export function buildMessage({ kind, worker, task, state, actorName }) {
 
   lines.push('')
   if (startsLater) lines.push('ستظهر لك المهمة في الموقع عند موعد البدء.')
-  if (managerId && !iAmManager) {
-    lines.push(`▶️ ${names.get(managerId) || 'المسؤول'} هو من يغيّر حالة المهمة، وسيحوّلها إلى «قيد التنفيذ» عند البدء.`)
+  if (managers.length && !iAmManager) {
+    lines.push(`▶️ ${mover} يغيّر حالة المهمة، وسيحوّلها إلى «قيد التنفيذ» عند البدء.`)
   } else if (iAmManager) {
-    lines.push('▶️ أنت الوحيد الذي يمكنه تغيير حالتها. عند البدء في العمل افتح الموقع وحوّل حالة المهمة إلى «قيد التنفيذ».')
+    lines.push(otherManagers.length
+      ? `▶️ أنت ومعك ${otherManagers.join('، ')} فقط من يمكنه تغيير حالتها. عند البدء في العمل افتح الموقع وحوّل حالة المهمة إلى «قيد التنفيذ».`
+      : '▶️ أنت الوحيد الذي يمكنه تغيير حالتها. عند البدء في العمل افتح الموقع وحوّل حالة المهمة إلى «قيد التنفيذ».')
   } else {
     lines.push('▶️ عند البدء في العمل افتح الموقع وحوّل حالة المهمة إلى «قيد التنفيذ».')
   }
   if (task.dueDate && (bonus > 0 || penalty > 0)) {
-    const who = managerId && !iAmManager ? `${names.get(managerId) || 'المسؤول'} ` : ''
-    lines.push(`✅ ${who ? `${who}هو من يحوّل` : 'وعند الانتهاء حوّل'} المهمة إلى «تم» قبل موعد التسليم${bonus > 0 ? ' لتحصل على المكافأة' : ''}${penalty > 0 ? `${bonus > 0 ? '، وحتى لا يُطبَّق الخصم' : ' حتى لا يُطبَّق الخصم'}` : ''}.`)
+    lines.push(`✅ ${managers.length && !iAmManager ? `${mover} يحوّل` : 'وعند الانتهاء حوّل'} المهمة إلى «تم» قبل موعد التسليم${bonus > 0 ? ' لتحصل على المكافأة' : ''}${penalty > 0 ? `${bonus > 0 ? '، وحتى لا يُطبَّق الخصم' : ' حتى لا يُطبَّق الخصم'}` : ''}.`)
   } else if (task.dueDate) {
     lines.push('✅ لا تنسَ تحويل المهمة إلى «تم» قبل موعد التسليم.')
   }
@@ -105,14 +123,15 @@ export function buildReminder({ worker, task, state }) {
   const currency = currencyWord(state.settings?.currency)
   const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
   const assigned = assigneesOf(task)
-  const managerId = assigned.length > 1 ? task.managerId : undefined
-  const iAmManager = !!managerId && managerId === worker.id
+  const managers = managersOf(task)
+  const iAmManager = managers.includes(worker.id)
+  const mover = whoMoves(managers.map((id) => names.get(id)).filter(Boolean))
   const minutes = Math.max(1, Math.round((new Date(task.dueDate).getTime() - Date.now()) / 60000))
   const left = minutes >= 90 ? (Math.round(minutes / 60) === 2 ? 'ساعتين' : `${Math.round(minutes / 60).toLocaleString('ar-EG')} ساعات`) : `${minutes.toLocaleString('ar-EG')} دقيقة`
 
   const lines = [`تذكير ⏰ ${worker.name}`, `اقترب موعد تسليم المهمة «${task.title}»`, `⏳ المتبقي: حوالي ${left} (${formatWhen(task.dueDate, timeZone)})`]
   if (task.status === 'todo') {
-    lines.push(managerId && !iAmManager ? `▶️ المهمة لم تبدأ بعد. ${names.get(managerId) || 'المسؤول'} هو من يحوّلها إلى «قيد التنفيذ».` : '▶️ المهمة لم تبدأ بعد، حوّلها إلى «قيد التنفيذ» عند البدء.')
+    lines.push(managers.length && !iAmManager ? `▶️ المهمة لم تبدأ بعد. ${mover} يحوّلها إلى «قيد التنفيذ».` : '▶️ المهمة لم تبدأ بعد، حوّلها إلى «قيد التنفيذ» عند البدء.')
   } else if (task.status === 'blocked') {
     lines.push('⛔ المهمة متوقفة حالياً. أبلغ الإدارة إن كنت تحتاج مساعدة.')
   }
@@ -120,7 +139,7 @@ export function buildReminder({ worker, task, state }) {
   const penalty = amountFor(task.penalties, worker.id)
   if (bonus > 0) lines.push(`🎁 مكافأتك: ${money(bonus)} ${currency} إذا أنجزتها قبل الموعد`)
   if (penalty > 0) lines.push(`⚠️ خصم: ${money(penalty)} ${currency} إذا تأخرت`)
-  const who = managerId && !iAmManager ? `${names.get(managerId) || 'المسؤول'} هو من يحوّل` : 'حوّل'
+  const who = managers.length && !iAmManager ? `${mover} يحوّل` : 'حوّل'
   lines.push(`✅ ${who} المهمة إلى «تم» قبل الموعد${bonus > 0 || penalty > 0 ? ' حتى تُحسب المكافأة ولا يُطبَّق الخصم' : ''}.`)
   if (appUrl) lines.push(`🔗 ${appUrl}/tasks`)
   return lines.join('\n')
@@ -178,9 +197,9 @@ export function planNotifications(before, after, actor) {
     const was = prev ? assigneesOf(prev) : []
     for (const id of now.filter((item) => !was.includes(item))) tell(task, id, prev ? 'moved' : 'new')
     for (const id of was.filter((item) => !now.includes(item))) if (prev && isOpen(prev)) tell(task, id, 'removed')
-    const manager = now.length > 1 ? task.managerId : undefined
-    const oldManager = was.length > 1 ? prev?.managerId : undefined
-    if (prev && manager && manager !== oldManager && was.includes(manager) && now.includes(manager)) tell(task, manager, 'manager')
+    const managers = managersOf(task)
+    const oldManagers = prev ? managersOf(prev) : []
+    if (prev) for (const id of managers.filter((item) => !oldManagers.includes(item) && was.includes(item))) tell(task, id, 'manager')
   }
 
   if (jobs.length > MAX_PER_SAVE) {
@@ -223,7 +242,7 @@ export function planAdvanceRequests(before, after) {
 
 /** Tell the CEO about newly asked supplies, all from one save in one message. */
 export function planSupplyRequests(before, after, actor) {
-  if (!before || !after || actor?.role === 'admin') return []
+  if (!before || !after || actsAs(after.customRoles, actor?.role) === 'admin') return []
   const phones = ceoPhones(after.settings)
   if (!phones.length) return []
   const known = new Set((before.supplyRequests || []).map((item) => item.id))
@@ -245,7 +264,7 @@ export function planSupplyRequests(before, after, actor) {
 
 /** Tell the CEO about each newly added expense that waits for a decision. */
 export function planExpenseRequests(before, after, actor) {
-  if (!before || !after || actor?.role === 'admin') return []
+  if (!before || !after || actsAs(after.customRoles, actor?.role) === 'admin') return []
   const phones = ceoPhones(after.settings)
   if (!phones.length) return []
   const known = new Set((before.expenses || []).map((item) => item.id))

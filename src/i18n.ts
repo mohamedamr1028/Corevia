@@ -1,6 +1,10 @@
 export type Lang = 'en' | 'ar'
 
 const en: Record<string, string> = {
+  spErrNotBlocked: 'Missing items can only be added while the task is blocked', blockedSupplyHint: 'Each item you add is also sent to Missing supplies for approval.',
+  rwHelper: 'Helped without being assigned', rwHelperPick: 'Choose a worker', rwHelperGive: 'Give bonus', rwHelperExists: 'This worker is already on this task', rwHelperAmount: 'Enter an amount above zero',
+  rwRemove: 'Remove', rwReopen: 'Send back to review', rwConfirmRemove: "Remove this from the worker's pay? It will stay in the task history.",
+  rwInPayroll: 'This month is already saved in payroll, so it can no longer be changed. Remove that saved payroll first.',
   exStatWaiting: 'Waiting for approval', exStatApproved: 'Approved, not paid yet', exStatPaid: 'Paid', exRequests: 'requests',
   spStatTotal: 'All requests',
   rwBonus: 'Bonus', rwPenalty: 'Penalty',
@@ -109,9 +113,10 @@ const en: Record<string, string> = {
   dueDateTime: 'Due date and time',
   dueTime: 'Time',
   manager: 'Manager',
-  managerHint: 'Optional. With a manager, only that person can move the task. Everyone else assigned can see it.',
+  managers: 'Managers',
+  managerHint: 'Optional. Tick one or more managers. With managers, only they can move the task, and any one of them can. Everyone else assigned can see it.',
   noManager: 'No manager — anyone assigned can move it',
-  managerOnly: 'Only the manager can move this task.',
+  managerOnly: 'Only a manager can move this task.',
   reward: 'Bonus and penalty',
   rewardReview: 'Bonus and penalty review',
   rewardReviewLead: 'For each person, approve the bonus or the penalty, or reject. You can change the amount first, and the deadline does not limit your choice.',
@@ -270,6 +275,10 @@ const en: Record<string, string> = {
 }
 
 const ar: Record<string, string> = {
+  spErrNotBlocked: 'لا يمكن إضافة نواقص إلا والمهمة متوقفة', blockedSupplyHint: 'كل عنصر تضيفه يُرسل أيضاً إلى صفحة النواقص للموافقة عليه.',
+  rwHelper: 'ساعد دون أن يكون مكلّفاً', rwHelperPick: 'اختر عاملاً', rwHelperGive: 'منح مكافأة', rwHelperExists: 'هذا العامل مضاف بالفعل في هذه المهمة', rwHelperAmount: 'أدخل مبلغاً أكبر من صفر',
+  rwRemove: 'إزالة', rwReopen: 'إعادة للمراجعة', rwConfirmRemove: 'إزالة هذا من مستحقات العامل؟ سيبقى مسجلاً في سجل المهمة.',
+  rwInPayroll: 'هذا الشهر محفوظ في كشف الرواتب فلا يمكن تعديله. احذف كشف الرواتب المحفوظ أولاً.',
   exStatWaiting: 'بانتظار الموافقة', exStatApproved: 'مقبول وغير مدفوع', exStatPaid: 'مدفوع', exRequests: 'طلبات',
   spStatTotal: 'كل الطلبات',
   rwBonus: 'مكافأة', rwPenalty: 'خصم',
@@ -378,9 +387,10 @@ const ar: Record<string, string> = {
   dueDateTime: 'تاريخ ووقت الاستحقاق',
   dueTime: 'الوقت',
   manager: 'المسؤول',
-  managerHint: 'اختياري. مع وجود مسؤول، هو فقط من يحرّك المهمة. باقي المكلفين يشاهدونها.',
+  managers: 'المسؤولون',
+  managerHint: 'اختياري. اختر مسؤولاً أو أكثر. مع وجود مسؤولين، هم فقط من يحرّك المهمة، وأي واحد منهم يستطيع ذلك. باقي المكلفين يشاهدونها.',
   noManager: 'بدون مسؤول — أي مكلّف يستطيع تحريكها',
-  managerOnly: 'المسؤول فقط يستطيع تحريك هذه المهمة.',
+  managerOnly: 'المسؤولون فقط يستطيعون تحريك هذه المهمة.',
   reward: 'مكافأة وخصم',
   rewardReview: 'مراجعة المكافأة والخصم',
   rewardReviewLead: 'لكل شخص: اعتمد المكافأة أو الخصم، أو ارفض. يمكنك تعديل المبلغ أولاً، وموعد التسليم لا يقيّد اختيارك.',

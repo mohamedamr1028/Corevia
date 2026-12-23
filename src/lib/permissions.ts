@@ -37,6 +37,11 @@ export function actsAs(customRoles: CustomRole[] | undefined, role: string | und
   return customRoles?.find((item) => item.id === role)?.actsAs ?? 'viewer'
 }
 
+/** True for the built-in admin and for any custom role set up to do what an admin can do, such as a CEO role. */
+export function actsAsAdmin(customRoles: CustomRole[] | undefined, role: string | undefined): boolean {
+  return actsAs(customRoles, role) === 'admin'
+}
+
 export function roleName(customRoles: CustomRole[] | undefined, role: string, lang: 'en' | 'ar' = 'en'): string {
   return customRoles?.find((item) => item.id === role)?.name ?? roleLabel(role, lang)
 }

@@ -84,8 +84,8 @@ export function Permissions() {
         <form className="toolbar" onSubmit={onAdd} style={{ margin: 0 }}>
           <input className="field" placeholder="New role name" required value={name} onChange={(e) => setName(e.target.value)} />
           <select className="select" value={like} onChange={(e) => setLike(e.target.value as Role)}>
-            {ROLES.filter((role) => role !== 'admin').map((role) => (
-              <option key={role} value={role}>Can do what a {SHORT[role].toLowerCase()} can do</option>
+            {ROLES.map((role) => (
+              <option key={role} value={role}>Can do what {role === 'admin' ? 'an' : 'a'} {SHORT[role].toLowerCase()} can do</option>
             ))}
           </select>
           <button className="btn btn-primary" type="submit">Add role</button>
@@ -135,6 +135,11 @@ export function Permissions() {
           ) : (
             <>
               <p className="muted">Turn a screen on to show it in the menu for this role.</p>
+              {state.customRoles.find((role) => role.id === current.id)?.actsAs === 'admin' && (
+                <p className="muted">
+                  This role can approve, reject and change everything an admin can, except this Permissions screen. Turn off the screens it should not see.
+                </p>
+              )}
               <div className="toolbar">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAccess((map) => ({ ...map, [current.id]: SCREENS.map((s) => s.path) })); setNote('') }}>Show all</button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAccess((map) => ({ ...map, [current.id]: ['/', '/tasks'] })); setNote('') }}>Tasks only</button>
