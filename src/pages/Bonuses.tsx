@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
+import { onPayroll } from '../lib/permissions'
 import { formatEGP } from '../lib/utils'
 
 export function Bonuses() {
@@ -30,7 +31,7 @@ export function Bonuses() {
         >
           <select className="select" required value={form.workerId} onChange={(e) => setForm({ ...form, workerId: e.target.value })}>
             <option value="">{t('colWorker')}</option>
-            {state.workers.filter((worker) => worker.active).map((worker) => (
+            {state.workers.filter((worker) => worker.active && onPayroll(state.customRoles, state.users, worker)).map((worker) => (
               <option key={worker.id} value={worker.id}>{worker.name}</option>
             ))}
           </select>

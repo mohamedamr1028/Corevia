@@ -7,6 +7,7 @@ import { Modal } from '../components/Modal'
 // import { RecipeTable } from '../components/RecipeTable'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
+import { onPayroll } from '../lib/permissions'
 import { canMoveTask, isWeeklyArchived, taskManagers, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
 import type { Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
 
@@ -203,6 +204,8 @@ export function Tasks() {
   const isAdmin = capability === 'admin'
   const myWorker = state.workers.find((w) => w.userId === currentUser?.id)
   const workers = state.workers.filter((w) => w.active)
+  // CEOs can be given tasks, but they get no bonus or penalty.
+  const unpaid = new Set(state.workers.filter((w) => !onPayroll(state.customRoles, state.users, w)).map((w) => w.id))
 
   useEffect(() => {
     raiseOverduePenalties()
@@ -297,8 +300,8 @@ export function Tasks() {
       startDate: form.startDate ? new Date(`${form.startDate}T${form.startTime || '00:00'}`).toISOString() : undefined,
       dueDate: form.dueDate && form.dueTime ? new Date(`${form.dueDate}T${form.dueTime}`).toISOString() : undefined,
       managerIds: form.managerIds.length ? form.managerIds : undefined,
-      bonuses: form.bonuses,
-      penalties: form.penalties,
+      bonuses: form.bonuses.filter((line) => !unpaid.has(line.workerId)),
+      penalties: form.penalties.filter((line) => !unpaid.has(line.workerId)),
       followUps: form.followUps
         .filter((step) => step.title.trim())
         .map((step) => ({
@@ -534,7 +537,7 @@ export function Tasks() {
                     {(() => {
                       const taken = decisions.map((item) => item.workerId)
                       const choice = helper[task.id] ?? { workerId: '', amount: '' }
-                      const options = workers.filter((worker) => !taken.includes(worker.id))
+                      const options = workers.filter((worker) => !taken.includes(worker.id) && !unpaid.has(worker.id))
                       return (
                         <div className="review-helper">
                           <span className="review-helper-label">{t('rwHelper')}</span>
@@ -894,10 +897,10 @@ export function Tasks() {
               </div>
             </div>
           )}
-          {form.assigneeIds.length > 0 && (
+          {form.assigneeIds.some((id) => !unpaid.has(id)) && (
             <div className="full">
               <label className="label">{t('reward')}</label>
-              {form.assigneeIds.map((id) => (
+              {form.assigneeIds.filter((id) => !unpaid.has(id)).map((id) => (
                 <div key={id} className="form-grid" style={{ marginBottom: 8 }}>
                   <strong style={{ gridColumn: '1 / -1' }}>{state.workers.find((worker) => worker.id === id)?.name ?? id}</strong>
                   <input
@@ -1079,9 +1082,9 @@ export function Tasks() {
                     ))}
                   </div>
                 )}
-                {step.assigneeIds.length > 0 && (
+                {step.assigneeIds.some((id) => !unpaid.has(id)) && (
                   <div className="stack" style={{ gridColumn: '1 / -1' }}>
-                    {step.assigneeIds.map((id) => (
+                    {step.assigneeIds.filter((id) => !unpaid.has(id)).map((id) => (
                       <div key={id} className="form-grid">
                         <strong style={{ gridColumn: '1 / -1' }}>{workers.find((worker) => worker.id === id)?.name ?? id}</strong>
                         <input
