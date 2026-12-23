@@ -155,6 +155,7 @@ type AppContextValue = {
     skills?: string[]
     monthlySalary: number
   }) => string | null
+  removePerson: (input: { userId?: string; workerId?: string }) => string | null
   resolveAlert: (alertId: string) => void
   updateSettings: (patch: Partial<AppSettings>) => void
   addRole: (name: string, actsAs: Role) => void
@@ -2226,6 +2227,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
           `${creating ? 'Added' : 'Updated'} ${name}`,
         )
       })
+      return null
+    },
+
+    removePerson(input) {
+      if (!currentUser || cap !== 'admin') return 'Only an admin can delete a person'
+      const user = input.userId ? state.users.find((item) => item.id === input.userId) : undefined
+      const worker = input.workerId
+        ? state.workers.find((item) => item.id === input.workerId)
+        : user
+          ? state.workers.find((item) => item.userId === user.id)
+          : undefined
+      if (!user && !worker) return 'Person not found'
+      if (user?.id === currentUser.id) return 'You cannot delete your own login'
+      if (user && actsAs(state.customRoles, user.role) === 'admin') {
+        const otherAdmins = state.users.filter((item) => item.id !== user.id && item.active && actsAs(state.customRoles, item.role) === 'admin')
+        if (!otherAdmins.length) return 'This is the only active admin. Add another admin first.'
+      }
+      // A person with records cannot disappear without breaking those records. They can be set Inactive instead.
+      const ids = [user?.id, worker?.id].filter((id): id is string => !!id)
+      const records: unknown[] = [
+        state.tasks, state.taskTemplates, state.transactions, state.productionOrders, state.qcChecks,
+        state.purchaseRequests, state.quotations, state.invoices, state.attendance, state.payrollRuns,
+        state.advances, state.payAdjustments, state.expenses, state.serials, state.leads, state.supplyRequests,
+      ]
+      const text = JSON.stringify(records)
+      if (ids.some((id) => text.includes(`"${id}"`))) return 'This person has tasks, money or other records. Set them to Inactive instead of deleting.'
+      const label = user?.name ?? worker?.name ?? ''
+      setState((s) =>
+        pushAudit(
+          {
+            ...s,
+            users: s.users.filter((item) => item.id !== user?.id),
+            workers: s.workers.filter((item) => item.id !== worker?.id),
+          },
+          currentUser.id,
+          'PERSON_DELETE',
+          'workers',
+          `Deleted ${label}`,
+        ),
+      )
       return null
     },
 

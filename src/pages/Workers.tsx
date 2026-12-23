@@ -28,13 +28,14 @@ type PersonRow = {
 }
 
 export function Workers() {
-  const { state, currentUser, capability, savePerson, language } = useApp()
+  const { state, currentUser, capability, savePerson, removePerson, language } = useApp()
   const t = (key: string) => translate(language, key)
   const isAdmin = capability === 'admin'
   const canEdit = !!currentUser && ['admin', 'supervisor'].includes(capability)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<PersonRow | null>(null)
   const [error, setError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [form, setForm] = useState(emptyForm)
 
   const people: PersonRow[] = [
@@ -54,6 +55,7 @@ export function Workers() {
 
   function openCreate() {
     setEditing(null)
+    setConfirmDelete(false)
     setError('')
     setForm(emptyForm)
     setOpen(true)
@@ -61,6 +63,7 @@ export function Workers() {
 
   function openEdit(person: PersonRow) {
     setEditing(person)
+    setConfirmDelete(false)
     setError('')
     setForm({
       name: person.name,
@@ -74,6 +77,18 @@ export function Workers() {
       monthlySalary: person.worker?.monthlySalary ?? 0,
     })
     setOpen(true)
+  }
+
+  function onDelete() {
+    if (!editing) return
+    const message = removePerson({ userId: editing.user?.id, workerId: editing.worker?.id })
+    if (message) {
+      setConfirmDelete(false)
+      setError(message)
+      return
+    }
+    setConfirmDelete(false)
+    setOpen(false)
   }
 
   function onSubmit(e: FormEvent) {
@@ -261,7 +276,20 @@ export function Workers() {
             </>
           )}
           {error && <p className="full" style={{ color: 'var(--danger, #b42318)', margin: 0 }}>{error}</p>}
-          <div className="full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div className="full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {isAdmin && editing && editing.user?.id !== currentUser?.id && (
+              confirmDelete ? (
+                <span style={{ marginInlineEnd: 'auto', display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                  <span style={{ color: 'var(--danger, #b42318)', fontWeight: 600 }}>Delete {editing.name} for good?</span>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={onDelete}>Yes, delete</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(false)}>No</button>
+                </span>
+              ) : (
+                <button type="button" className="btn btn-ghost" style={{ marginInlineEnd: 'auto', color: 'var(--danger, #b42318)' }} onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </button>
+              )
+            )}
             <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
             <button className="btn btn-primary" type="submit">Save</button>
           </div>
