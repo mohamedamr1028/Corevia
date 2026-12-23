@@ -44,6 +44,7 @@ import type {
   QcCheck,
   PurchaseRequest,
   ProductionOrder,
+  TodoNote,
 } from '../types'
 
 type StockInput = {
@@ -121,6 +122,9 @@ type AppContextValue = {
   /** Adds one more missing item to a task that is already blocked, and asks for it on the supplies screen. */
   addMissingSupply: (taskId: string, name: string, quantity: string) => string | null
   removeSupply: (id: string) => void
+  addTodo: (text: string, forUserId?: string) => string | null
+  toggleTodo: (id: string) => void
+  removeTodo: (id: string) => void
   addExpense: (input: { workerId?: string; amount: number; date: string; note: string }) => string | null
   decideExpense: (id: string, status: 'approved' | 'rejected') => void
   payExpense: (id: string) => void
@@ -251,6 +255,7 @@ function hydrate(parsed: AppState): AppState {
     serials: parsed.serials ?? [],
     leads: parsed.leads ?? [],
     supplyRequests: parsed.supplyRequests ?? [],
+    todos: parsed.todos ?? [],
     alerts: parsed.alerts ?? [],
     audit: parsed.audit ?? [],
     currentUserId: null,
@@ -1699,6 +1704,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       )
       return null
+    },
+
+    addTodo(text, forUserId) {
+      if (!currentUser) return 'Sign in first'
+      const clean = text.trim().slice(0, 500)
+      if (!clean) return 'Write the note first'
+      const owner = forUserId || currentUser.id
+      if (owner !== currentUser.id) {
+        if (cap !== 'admin' && cap !== 'supervisor') return 'Not allowed'
+        if (!state.users.some((item) => item.id === owner && item.active)) return 'Person not found'
+      }
+      const note: TodoNote = { id: uid('todo'), userId: owner, createdBy: currentUser.id, text: clean, done: false, createdAt: new Date().toISOString() }
+      setState((s) => ({ ...s, todos: [note, ...(s.todos ?? [])] }))
+      return null
+    },
+
+    toggleTodo(id) {
+      if (!currentUser) return
+      setState((s) => ({
+        ...s,
+        todos: (s.todos ?? []).map((item) =>
+          item.id === id && item.userId === currentUser.id
+            ? { ...item, done: !item.done, doneAt: item.done ? undefined : new Date().toISOString() }
+            : item,
+        ),
+      }))
+    },
+
+    removeTodo(id) {
+      if (!currentUser) return
+      setState((s) => ({
+        ...s,
+        todos: (s.todos ?? []).filter((item) => !(item.id === id && (item.userId === currentUser.id || item.createdBy === currentUser.id))),
+      }))
     },
 
     removeSupply(id) {

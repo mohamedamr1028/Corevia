@@ -71,6 +71,8 @@ export function pathsFor(settings: AppSettings, role: string | undefined): strin
 
 export function canOpen(settings: AppSettings, role: string | undefined, path: string): boolean {
   if (path === '/permissions') return role === 'admin'
+  // Everyone has their own to-do list.
+  if (path === '/todo') return true
   if (role === 'admin') return true
   return pathsFor(settings, role).includes(screenPath(path))
 }

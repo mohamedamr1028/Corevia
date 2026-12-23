@@ -68,7 +68,9 @@ export function viewFor(state, user) {
   const cap = actsAs(state.customRoles, user.role)
   // Nobody receives anyone's password or hash.
   const users = (state.users || []).map((item) => ({ ...item, password: '' }))
-  const base = { ...state, users, currentUserId: null }
+  // Notes are private: only the person they are on, and whoever wrote them, can read them.
+  const todos = (state.todos || []).filter((note) => note.userId === user.id || note.createdBy === user.id)
+  const base = { ...state, users, todos, currentUserId: null }
   if (cap === 'admin' || cap === 'supervisor') return base
 
   const me = workerOf(state, user)
@@ -188,6 +190,29 @@ function mergeSupplies(server, client, cap, user) {
   return [...added, ...kept]
 }
 
+/** To-do notes: keep everyone else's notes as they were, accept only the changes a person may make. */
+function mergeTodos(server, client, cap, user) {
+  const mine = (note) => note.userId === user.id || note.createdBy === user.id
+  const visible = new Map(server.filter(mine).map((note) => [note.id, note]))
+  const hidden = server.filter((note) => !mine(note))
+  const kept = []
+  for (const note of client) {
+    if (!note || typeof note.id !== 'string') continue
+    const before = visible.get(note.id)
+    if (before) {
+      // Only the owner can tick a note. Text and owners never change.
+      kept.push(before.userId === user.id ? { ...before, done: !!note.done, doneAt: note.done ? note.doneAt || before.doneAt : undefined } : before)
+      continue
+    }
+    if (hidden.some((item) => item.id === note.id)) continue
+    const text = String(note.text || '').trim().slice(0, 500)
+    const owner = note.userId || user.id
+    if (!text || (owner !== user.id && cap !== 'admin' && cap !== 'supervisor')) continue
+    kept.push({ id: note.id, userId: owner, createdBy: user.id, text, done: false, createdAt: note.createdAt || new Date().toISOString() })
+  }
+  return [...kept, ...hidden]
+}
+
 function mergeTasks(server, client, me) {
   const serverById = new Map(server.map((task) => [task.id, task]))
   return client.map((task) => {
@@ -236,7 +261,7 @@ export function mergeFor(server, client, user) {
       .map((item) => ({ ...item, password: item.password ? (isHashed(item.password) ? item.password : hashPassword(item.password)) : hashPassword(randomBytes(9).toString('base64url')) }))
     // An admin may remove a login, but never their own.
     const users = [...added, ...kept.filter((item) => sentIds.has(item.id) || item.id === user.id)]
-    return { ...client, users, currentUserId: null }
+    return { ...client, users, todos: mergeTodos(server.todos || [], client.todos || [], cap, user), currentUserId: null }
   }
 
   const merged = {
@@ -244,6 +269,7 @@ export function mergeFor(server, client, user) {
     currentUserId: null,
     users: mergeUsers(server.users || [], client.users || [], cap),
     customRoles: server.customRoles,
+    todos: mergeTodos(server.todos || [], client.todos || [], cap, user),
     settings: server.settings,
     payrollRuns: server.payrollRuns,
     payAdjustments: server.payAdjustments,

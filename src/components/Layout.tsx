@@ -19,6 +19,10 @@ const titles: Record<string, { en: { title: string; subtitle: string }; ar: { ti
     en: { title: 'Task management', subtitle: 'Assign, track, and complete production & general work' },
     ar: { title: 'إدارة المهام', subtitle: 'عيّن المهام وتابعها وأنجزها' },
   },
+  '/todo': {
+    en: { title: 'My to-do list', subtitle: 'Your own notes. Tick each one when it is done' },
+    ar: { title: 'قائمتي', subtitle: 'ملاحظاتك الخاصة. علّم كل واحدة عند إنجازها' },
+  },
   '/supplies': {
     en: { title: 'Missing supplies', subtitle: 'Approve a missing item and assign it. It becomes that person’s task.' },
     ar: { title: 'الخامات الناقصة', subtitle: 'وافق على الخامة الناقصة وعيّنها. تصبح مهمة لذلك الشخص.' },

@@ -290,6 +290,34 @@ export function planExpenseRequests(before, after, actor) {
   })
 }
 
+// ---------- to-do notes
+
+/** Tell a person when someone else leaves a note on their to-do list. Notes a person writes for themselves send nothing. */
+export function planTodoNotes(before, after, actor) {
+  if (!before || !after || after.settings?.notifyTasks === false) return []
+  const known = new Set((before.todos || []).map((note) => note.id))
+  const fresh = (after.todos || []).filter((note) => !known.has(note.id) && !note.done && note.userId !== note.createdBy)
+  if (!fresh.length) return []
+  const byPerson = new Map()
+  for (const note of fresh) byPerson.set(note.userId, [...(byPerson.get(note.userId) || []), note])
+  const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
+  const jobs = []
+  for (const [userId, notes] of byPerson) {
+    const user = (after.users || []).find((item) => item.id === userId)
+    if (!user || user.active === false) continue
+    const worker = (after.workers || []).find((item) => item.userId === userId)
+    const phone = normalizePhone(worker?.phone) || normalizePhone(user.phone)
+    if (!phone) continue
+    const author = (after.users || []).find((item) => item.id === notes[0].createdBy)?.name ?? actor?.name ?? '—'
+    const lines = [notes.length > 1 ? '📝 ملاحظات جديدة في قائمتك' : '📝 ملاحظة جديدة في قائمتك', `👤 من: ${author}`]
+    for (const note of notes.slice(0, 5)) lines.push('', `• ${String(note.text).slice(0, 300)}`)
+    lines.push('', 'افتح الموقع وعلّمها منجزة عند الانتهاء.')
+    if (appUrl) lines.push(`🔗 ${appUrl}/todo`)
+    jobs.push({ phone, workerId: worker?.id ?? userId, message: lines.join('\n').slice(0, 3000) })
+  }
+  return jobs.length > MAX_PER_SAVE ? [] : jobs
+}
+
 // ---------- sending: saved to an outbox first, so a sender that is offline delays a message instead of losing it
 
 const KEEP_HOURS = 24
@@ -378,7 +406,7 @@ async function drain() {
 
 export function notifyTaskChanges(before, after, actor) {
   try {
-    const jobs = [...planNotifications(before, after, actor), ...planAdvanceRequests(before, after), ...planSupplyRequests(before, after, actor), ...planExpenseRequests(before, after, actor)]
+    const jobs = [...planNotifications(before, after, actor), ...planAdvanceRequests(before, after), ...planSupplyRequests(before, after, actor), ...planExpenseRequests(before, after, actor), ...planTodoNotes(before, after, actor)]
     if (!jobs.length || !configured()) return jobs.length
     enqueue(jobs)
     return jobs.length

@@ -19,6 +19,7 @@ import {
   Receipt,
   Banknote,
   Award,
+  ListChecks,
 } from 'lucide-react'
 import { Shield } from 'lucide-react'
 import { useApp } from '../store/AppContext'
@@ -33,6 +34,7 @@ const groups = [
       { to: '/', label: 'dashboard', icon: LayoutDashboard, end: true },
       { to: '/inventory', label: 'inventory', icon: Package },
       { to: '/tasks', label: 'tasks', icon: ListTodo },
+      { to: '/todo', label: 'todo', icon: ListChecks },
       { to: '/supplies', label: 'supplies', icon: ClipboardList },
       { to: '/alerts', label: 'alerts', icon: Bell },
     ],

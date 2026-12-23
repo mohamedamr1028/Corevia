@@ -18,6 +18,19 @@ export type TaskActivity = 'general' | 'inventory' | 'testing'
 export type StockTxnType = 'receipt' | 'issue' | 'return' | 'adjustment'
 export type AlertSeverity = 'low' | 'medium' | 'high'
 
+/** One note on a person's to-do list. Private to the owner and to whoever wrote it for them. */
+export interface TodoNote {
+  id: string
+  /** Whose list it is on. */
+  userId: string
+  /** Who wrote it. Different from userId when an admin leaves a note for someone. */
+  createdBy: string
+  text: string
+  done: boolean
+  createdAt: string
+  doneAt?: string
+}
+
 export interface User {
   id: string
   name: string
@@ -468,6 +481,7 @@ export interface AppState {
   serials: SerialUnit[]
   leads: Lead[]
   supplyRequests: SupplyRequest[]
+  todos: TodoNote[]
   alerts: Alert[]
   audit: AuditEntry[]
   settings: AppSettings

@@ -87,6 +87,7 @@ export const SEED: AppState = {
   serials: [],
   leads: [],
   supplyRequests: [],
+  todos: [],
   alerts: [],
   audit: [],
 }
