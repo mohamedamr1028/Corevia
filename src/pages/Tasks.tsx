@@ -169,6 +169,8 @@ export function Tasks() {
   const workerView = capability === 'worker'
   const [modal, setModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const savedForm = useRef('')
+  const [savedAt, setSavedAt] = useState(0)
   const editingTask = editingId ? state.tasks.find((task) => task.id === editingId) : undefined
   const [fixedModal, setFixedModal] = useState(false)
   const [fixedForm, setFixedForm] = useState({
@@ -231,6 +233,14 @@ export function Tasks() {
   useEffect(() => {
     setNoteDraft('')
   }, [editingId])
+
+  // Save a moment after the last change, so typing is not saved letter by letter.
+  useEffect(() => {
+    if (!editingId || !modal) return
+    const timer = window.setTimeout(saveEdit, 1200)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, editingId, modal])
 
   const tasks = useMemo(() => {
     return state.tasks.filter((task) => {
@@ -323,7 +333,18 @@ export function Tasks() {
     }
   }
 
+  /** Editing saves by itself: write the form to the task if anything changed since the last save. */
+  function saveEdit() {
+    if (!editingId || !form.title.trim()) return
+    const snapshot = JSON.stringify(form)
+    if (snapshot === savedForm.current) return
+    updateTask(editingId, taskPayload())
+    savedForm.current = snapshot
+    setSavedAt(Date.now())
+  }
+
   function closeForm() {
+    saveEdit()
     const reopen = editingId
     setModal(false)
     setForm(emptyForm)
@@ -334,8 +355,13 @@ export function Tasks() {
     }
   }
 
+  function resetSaved() {
+    setSavedAt(0)
+  }
+
   function openEdit(task: Task) {
-    setForm({
+    resetSaved()
+    const next = {
       title: task.title,
       description: task.description,
       type: task.type,
@@ -356,7 +382,9 @@ export function Tasks() {
       attachments: taskPhotos(task),
       voiceMemos: taskVoices(task),
       saveAsFixed: false,
-    })
+    }
+    setForm(next)
+    savedForm.current = JSON.stringify(next)
     setEditingId(task.id)
     setDetail(null)
     setModal(true)
@@ -366,7 +394,7 @@ export function Tasks() {
     e.preventDefault()
     const payload = taskPayload()
     if (editingId) {
-      updateTask(editingId, payload)
+      saveEdit()
     } else {
       createTask(payload)
       if (form.saveAsFixed) {
@@ -1225,8 +1253,19 @@ export function Tasks() {
             </div>
           )}
           <div className="full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="btn btn-ghost" onClick={closeForm}>{t('cancel')}</button>
-            <button className="btn btn-primary" type="submit">{editingId ? t('saveTask') : t('createTask')}</button>
+            {editingId ? (
+              <>
+                <span className="muted" style={{ marginInlineEnd: 'auto', alignSelf: 'center' }}>
+                  {savedAt ? t('autoSaved') : t('autoSaveHint')}
+                </span>
+                <button type="button" className="btn btn-primary" onClick={closeForm}>{t('close')}</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn btn-ghost" onClick={closeForm}>{t('cancel')}</button>
+                <button className="btn btn-primary" type="submit">{t('createTask')}</button>
+              </>
+            )}
           </div>
         </form>
       </Modal>

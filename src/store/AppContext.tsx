@@ -697,7 +697,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     imageDataUrl: attachments[0],
                     voiceDataUrl: voiceMemos[0],
                     updatedAt: at,
-                    history: [...task.history, { at, text: 'Task edited', userId: currentUser.id }],
+                    // Editing saves by itself, so edits in a row by the same person are one line in the history.
+                    history: (() => {
+                      const last = task.history[task.history.length - 1]
+                      return last && last.text === 'Task edited' && last.userId === currentUser.id && Date.parse(at) - Date.parse(last.at) < 10 * 60000
+                        ? task.history
+                        : [...task.history, { at, text: 'Task edited', userId: currentUser.id }]
+                    })(),
                   }
                 : task,
             ),
