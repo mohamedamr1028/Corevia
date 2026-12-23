@@ -289,7 +289,8 @@ export function Tasks() {
       activity: form.activity,
       relatedItemId: form.relatedItemId || undefined,
       startDate: form.startDate ? new Date(`${form.startDate}T${form.startTime || '00:00'}`).toISOString() : undefined,
-      dueDate: form.dueDate && form.dueTime ? new Date(`${form.dueDate}T${form.dueTime}`).toISOString() : undefined,
+      // A date with no time means the end of that day.
+      dueDate: form.dueDate ? new Date(`${form.dueDate}T${form.dueTime || '23:59'}`).toISOString() : undefined,
       managerIds: form.managerIds.length ? form.managerIds : undefined,
       bonuses: form.bonuses.filter((line) => !unpaid.has(line.workerId)),
       penalties: form.penalties.filter((line) => !unpaid.has(line.workerId)),
@@ -298,7 +299,7 @@ export function Tasks() {
         .map((step) => ({
           ...step,
           description: step.description ?? '',
-          dueDate: step.dueDate?.includes('T') ? new Date(step.dueDate).toISOString() : undefined,
+          dueDate: step.dueDate ? new Date(step.dueDate.includes('T') ? step.dueDate : `${step.dueDate}T23:59`).toISOString() : undefined,
         })),
       templateId: form.templateId || undefined,
       recipeId: form.recipeId || undefined,
@@ -819,7 +820,7 @@ export function Tasks() {
           <div>
             <label className="label">{t('dueTime')}</label>
             <select className="select" value={form.dueTime} onChange={(e) => setForm({ ...form, dueTime: e.target.value })}>
-              <option value="">{t('none')}</option>
+              <option value="">{t('endOfDay')}</option>
               {halfHours.map((slot) => (
                 <option key={slot.value} value={slot.value}>{slot.label}</option>
               ))}
@@ -951,7 +952,7 @@ export function Tasks() {
                       setForm({ ...form, followUps })
                     }}
                   >
-                    <option value="">{t('dueTime')}</option>
+                    <option value="">{t('endOfDay')}</option>
                     {halfHours.map((slot) => (
                       <option key={slot.value} value={slot.value}>{slot.label}</option>
                     ))}
