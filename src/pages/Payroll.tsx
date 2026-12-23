@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
+import { onPayroll } from '../lib/permissions'
 import { advancesDue, directAdjustments, formatEGP, isApprovedAdvance, workerPayrollAdjustments, workerPayrollExpenses } from '../lib/utils'
 import type { PayrollAdjustment, PayrollExpense, PayrollLine, SalaryAdvance } from '../types'
 
@@ -167,7 +168,7 @@ export function Payroll() {
   const own = state.workers.find((worker) => worker.userId === currentUser?.id)
   // Everyone sees their own pay. Only an admin or supervisor sees the whole team.
   const visibleWorker = (id: string) => seesAll || id === own?.id
-  const workers = state.workers.filter((worker) => worker.active && visibleWorker(worker.id))
+  const workers = state.workers.filter((worker) => worker.active && visibleWorker(worker.id) && onPayroll(state.customRoles, state.users, worker))
   const currency = state.settings.currency
 
   const statements = workers.map((worker) => {

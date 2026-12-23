@@ -13,7 +13,7 @@ import { archiveWeeklyDone, canMoveTask, getBalance, keptAmounts, keptManagers, 
   advancesDue,
   directAdjustments,
 } from '../lib/utils'
-import { actsAs, canEditVisits } from '../lib/permissions'
+import { actsAs, canEditVisits, onPayroll } from '../lib/permissions'
 import type {
   Alert,
   AppSettings,
@@ -1824,7 +1824,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const appliedIds = new Set<string>()
         const expenseIds = new Set<string>()
         const directIds = new Set<string>()
-        const lines = s.workers.filter((worker) => worker.active).map((worker) => {
+        const lines = s.workers.filter((worker) => worker.active && onPayroll(s.customRoles, s.users, worker)).map((worker) => {
           const days = s.attendance.filter((mark) => mark.workerId === worker.id && mark.present && mark.day.startsWith(period)).length
           const wage = worker.monthlySalary ?? 0
           const direct = directAdjustments(s.payAdjustments, worker.id, period, true)

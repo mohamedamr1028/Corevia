@@ -43,6 +43,16 @@ export function actsAsAdmin(customRoles: CustomRole[] | undefined, role: string 
   return actsAs(customRoles, role) === 'admin'
 }
 
+/** CEOs can be given tasks but are not paid through payroll. */
+export function onPayroll(
+  customRoles: CustomRole[] | undefined,
+  users: { id: string; role: string }[],
+  worker: { userId?: string },
+): boolean {
+  const user = worker.userId ? users.find((item) => item.id === worker.userId) : undefined
+  return !user || !actsAsAdmin(customRoles, user.role)
+}
+
 export function roleName(customRoles: CustomRole[] | undefined, role: string, lang: 'en' | 'ar' = 'en'): string {
   return customRoles?.find((item) => item.id === role)?.name ?? roleLabel(role, lang)
 }
