@@ -1,7 +1,7 @@
 export type Lang = 'en' | 'ar'
 
 const en: Record<string, string> = {
-  taskNotes: 'Notes', taskNotePlaceholder: 'Write a note for the worker…', taskNoteSend: 'Send note', taskNotePlain: 'Write a note…', taskNoteHint: 'The worker gets this note on WhatsApp.',
+  taskNotes: 'Notes', taskNotePlaceholder: 'Write a note for the worker…', taskNoteSend: 'Send note', taskNoteHint: 'The worker gets this note on WhatsApp.',
   spErrNotBlocked: 'Missing items can only be added while the task is blocked', blockedSupplyHint: 'Each item you add is also sent to Missing supplies for approval.',
   rwHelper: 'Helped without being assigned', rwHelperPick: 'Choose a worker', rwHelperGive: 'Give bonus', rwHelperExists: 'This worker is already on this task', rwHelperAmount: 'Enter an amount above zero',
   rwRemove: 'Remove', rwReopen: 'Send back to review', rwConfirmRemove: "Remove this from the worker's pay? It will stay in the task history.",
@@ -278,7 +278,7 @@ const en: Record<string, string> = {
 }
 
 const ar: Record<string, string> = {
-  taskNotes: 'ملاحظات', taskNotePlaceholder: 'اكتب ملاحظة للعامل…', taskNoteSend: 'إرسال الملاحظة', taskNotePlain: 'اكتب ملاحظة…', taskNoteHint: 'تصل هذه الملاحظة للعامل على واتساب.',
+  taskNotes: 'ملاحظات', taskNotePlaceholder: 'اكتب ملاحظة للعامل…', taskNoteSend: 'إرسال الملاحظة', taskNoteHint: 'تصل هذه الملاحظة للعامل على واتساب.',
   spErrNotBlocked: 'لا يمكن إضافة نواقص إلا والمهمة متوقفة', blockedSupplyHint: 'كل عنصر تضيفه يُرسل أيضاً إلى صفحة النواقص للموافقة عليه.',
   rwHelper: 'ساعد دون أن يكون مكلّفاً', rwHelperPick: 'اختر عاملاً', rwHelperGive: 'منح مكافأة', rwHelperExists: 'هذا العامل مضاف بالفعل في هذه المهمة', rwHelperAmount: 'أدخل مبلغاً أكبر من صفر',
   rwRemove: 'إزالة', rwReopen: 'إعادة للمراجعة', rwConfirmRemove: 'إزالة هذا من مستحقات العامل؟ سيبقى مسجلاً في سجل المهمة.',
