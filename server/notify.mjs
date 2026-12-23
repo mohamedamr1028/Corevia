@@ -208,14 +208,14 @@ export function planNotifications(before, after, actor) {
     const prev = beforeTasks.get(task.id)
     if (!prev || task.status !== 'blocked') continue
     const seen = new Set((prev.comments || []).map((item) => item.id))
-    for (const note of (task.comments || []).filter((item) => !seen.has(item.id) && String(item.text || '').trim())) {
+    for (const note of (task.comments || []).filter((item) => !seen.has(item.id) && (String(item.text || '').trim() || item.voiceDataUrl))) {
       const author = (after.users || []).find((item) => item.id === note.userId)?.name ?? actor?.name ?? ''
       for (const id of assigneesOf(task)) {
         const worker = workers.get(id)
         if (!worker || worker.active === false || worker.userId === note.userId) continue
         const phone = normalizePhone(worker.phone)
         if (!phone) continue
-        const lines = [`مرحباً ${worker.name} 👋`, `📝 ملاحظة على المهمة المتوقفة «${task.title}»`, '', String(note.text).slice(0, 600)]
+        const lines = [`مرحباً ${worker.name} 👋`, `📝 ملاحظة على المهمة المتوقفة «${task.title}»`, '', String(note.text || '').trim() ? String(note.text).slice(0, 600) : '🎤 ملاحظة صوتية، افتح الموقع للاستماع إليها']
         if (author) lines.push('', `— ${author}`)
         if (appUrl) lines.push(`🔗 ${appUrl}/tasks`)
         jobs.push({ phone, workerId: id, taskId: task.id, message: lines.join('\n') })

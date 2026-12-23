@@ -190,12 +190,6 @@ export function Tasks() {
   const [helperError, setHelperError] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<Task | null>(null)
   const [photoView, setPhotoView] = useState<string | null>(null)
-  const [moveStatus, setMoveStatus] = useState<TaskStatus | null>(null)
-  const [moveNote, setMoveNote] = useState('')
-  const [movePhotos, setMovePhotos] = useState<string[]>([])
-  const [moveVoices, setMoveVoices] = useState<string[]>([])
-  const [moveSupplies, setMoveSupplies] = useState<{ name: string; quantity: string }[]>([])
-  const [supplyDraft, setSupplyDraft] = useState({ name: '', quantity: '' })
   const [form, setForm] = useState(emptyForm)
   const [now, setNow] = useState(() => Date.now())
   const recorder = useRef<MediaRecorder | null>(null)
@@ -219,12 +213,7 @@ export function Tasks() {
   }, [])
 
   useEffect(() => {
-    setMoveStatus(null)
-    setMoveNote('')
-    setMovePhotos([])
-    setMoveVoices([])
-    setMoveSupplies([])
-    setSupplyDraft({ name: '', quantity: '' })
+    setStatusNote('')
     setNoteDraft('')
   }, [detail?.id])
 
@@ -263,7 +252,7 @@ export function Tasks() {
     })
   }
 
-  async function toggleRecord(target: 'task' | 'move') {
+  async function toggleRecord(target: 'task' | 'move', taskId?: string) {
     if (recording) {
       recorder.current?.stop()
       setRecording(null)
@@ -282,7 +271,7 @@ export function Tasks() {
       reader.onload = () => {
         const dataUrl = String(reader.result)
         if (target === 'task') setForm((current) => ({ ...current, voiceMemos: [...current.voiceMemos, dataUrl] }))
-        else setMoveVoices((current) => [...current, dataUrl])
+        else if (taskId) addTaskComment(taskId, '', { voiceDataUrl: dataUrl })
       }
       reader.readAsDataURL(blob)
     }
@@ -1286,17 +1275,18 @@ export function Tasks() {
                 <p className="muted" style={{ margin: 0 }}>{t('blockedSupplyHint')}</p>
               </section>
             )}
-            {(liveDetail.comments.length > 0 || (liveDetail.status === 'blocked' && canMoveTask(liveDetail, currentUser?.id, state.workers, capability))) && (
+            {(liveDetail.comments.length > 0 || canMoveTask(liveDetail, currentUser?.id, state.workers, capability)) && (
               <section className="td-card">
                 <h4 className="td-title">{t('taskNotes')}</h4>
                 {liveDetail.comments.map((comment) => (
                   <div key={comment.id} className="td-note">
                     <strong>{state.users.find((user) => user.id === comment.userId)?.name ?? '—'}</strong>
                     <span className="muted"> · {format(new Date(comment.createdAt), 'd MMM HH:mm')}</span>
-                    <div>{comment.text}</div>
+                    {comment.text && <div>{comment.text}</div>}
+                    {comment.voiceDataUrl && <audio controls src={comment.voiceDataUrl} style={{ maxWidth: '100%' }} />}
                   </div>
                 ))}
-                {liveDetail.status === 'blocked' && canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
+                {canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
                   <form
                     style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}
                     onSubmit={(e) => {
@@ -1306,8 +1296,11 @@ export function Tasks() {
                       setNoteDraft('')
                     }}
                   >
-                    <textarea className="field" rows={2} style={{ flex: '1 1 220px' }} placeholder={t('taskNotePlaceholder')} value={noteDraft} maxLength={600} onChange={(e) => setNoteDraft(e.target.value)} />
+                    <textarea className="field" rows={2} style={{ flex: '1 1 220px' }} placeholder={liveDetail.status === 'blocked' ? t('taskNotePlaceholder') : t('taskNotePlain')} value={noteDraft} maxLength={600} onChange={(e) => setNoteDraft(e.target.value)} />
                     <button type="submit" className="btn btn-primary btn-sm" disabled={!noteDraft.trim()}>{t('taskNoteSend')}</button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleRecord('move', liveDetail.id)}>
+                      {recording === 'move' ? <Square size={14} /> : <Mic size={14} />} {recording === 'move' ? t('stop') : t('voice')}
+                    </button>
                   </form>
                 )}
                 {liveDetail.status === 'blocked' && <p className="muted" style={{ margin: 0 }}>{t('taskNoteHint')}</p>}
@@ -1423,20 +1416,11 @@ export function Tasks() {
                 <button
                   key={status}
                   type="button"
-                  className={`td-move status-${status}${liveDetail.status === status || moveStatus === status ? ' active' : ''}`}
+                  className={`td-move status-${status}${liveDetail.status === status ? ' active' : ''}`}
                   onClick={() => {
                     if (status === liveDetail.status) return
-                    if (recording === 'move') {
-                      recorder.current?.stop()
-                      setRecording(null)
-                    }
-                    setMoveStatus(status)
-                    setMoveNote('')
-                    setMovePhotos([])
-                    setMoveVoices([])
-                    setMoveSupplies([])
-                    setSupplyDraft({ name: '', quantity: '' })
-                    setStatusNote('')
+                    const message = updateTaskStatus(liveDetail.id, status, '', {})
+                    setStatusNote(message ?? '')
                   }}
                 >
                   {statusLabel(status, lang)}
@@ -1446,143 +1430,6 @@ export function Tasks() {
             ) : taskManagers(liveDetail).length > 0 ? (
               <p className="muted" style={{ margin: 0 }}>{t('managerOnly')}</p>
             ) : null}
-            {moveStatus && canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
-              <div className="stack">
-                <label className="label">{t('moveComment')} · {statusLabel(moveStatus, lang)}</label>
-                <textarea className="textarea" value={moveNote} onChange={(e) => setMoveNote(e.target.value)} placeholder={t('moveComment')} />
-                {moveStatus === 'blocked' && (
-                  <div className="stack">
-                    <label className="label">{t('missingSupplies')}</label>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <input
-                        className="field"
-                        style={{ flex: '1 1 160px' }}
-                        placeholder={t('supplyName')}
-                        value={supplyDraft.name}
-                        onChange={(e) => setSupplyDraft({ ...supplyDraft, name: e.target.value })}
-                      />
-                      <input
-                        className="field"
-                        style={{ width: 120 }}
-                        placeholder={t('supplyQty')}
-                        value={supplyDraft.quantity}
-                        onChange={(e) => setSupplyDraft({ ...supplyDraft, quantity: e.target.value })}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                          const name = supplyDraft.name.trim()
-                          if (!name) return
-                          setMoveSupplies((current) => [...current, { name, quantity: supplyDraft.quantity.trim() }])
-                          setSupplyDraft({ name: '', quantity: '' })
-                        }}
-                      >
-                        {t('addSupply')}
-                      </button>
-                    </div>
-                    {moveSupplies.length > 0 && (
-                      <div className="stack">
-                        {moveSupplies.map((item, index) => (
-                          <div key={`${item.name}-${index}`} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                            <span>{item.quantity ? `${item.name} × ${item.quantity}` : item.name}</span>
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMoveSupplies(moveSupplies.filter((_, itemIndex) => itemIndex !== index))}>
-                              {t('remove')}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <PhotoPick
-                    label={t('addPhotos')}
-                    multiple
-                    onFiles={(files) => {
-                      files.forEach((file) =>
-                        readImage(file, (url) => {
-                          if (url) setMovePhotos((current) => [...current, url])
-                        }),
-                      )
-                    }}
-                  />
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleRecord('move')}>
-                    {recording === 'move' ? <Square size={14} /> : <Mic size={14} />} {recording === 'move' ? t('stop') : t('voice')}
-                  </button>
-                </div>
-                {movePhotos.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                    {movePhotos.map((src, index) => (
-                      <div key={`${index}-${src.slice(0, 24)}`}>
-                        <button type="button" onClick={() => setPhotoView(src)} style={{ padding: 0, border: 0, background: 'none', cursor: 'pointer' }}>
-                          <img src={src} alt="" style={{ display: 'block', width: 120, height: 90, objectFit: 'cover', borderRadius: 8 }} />
-                        </button>
-                        <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 8 }} onClick={() => setMovePhotos(movePhotos.filter((_, item) => item !== index))}>
-                          {t('remove')}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {moveVoices.length > 0 && (
-                  <div className="stack">
-                    {moveVoices.map((src, index) => (
-                      <div key={`${index}-${src.slice(0, 24)}`} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <audio controls src={src} />
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMoveVoices(moveVoices.filter((_, item) => item !== index))}>
-                          {t('remove')}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => {
-                      if (recording === 'move') {
-                        recorder.current?.stop()
-                        setRecording(null)
-                      }
-                      setMoveStatus(null)
-                      setMoveSupplies([])
-                      setSupplyDraft({ name: '', quantity: '' })
-                    }}
-                  >
-                    {t('cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={recording === 'move'}
-                    onClick={() => {
-                      const typed = supplyDraft.name.trim()
-                      const supplies = moveStatus === 'blocked'
-                        ? [...moveSupplies, ...(typed ? [{ name: typed, quantity: supplyDraft.quantity.trim() }] : [])]
-                        : []
-                      const message = updateTaskStatus(liveDetail.id, moveStatus, moveNote, {
-                        attachments: movePhotos,
-                        voiceMemos: moveVoices,
-                        supplies,
-                      })
-                      setStatusNote(message ?? '')
-                      if (!message) {
-                        setMoveStatus(null)
-                        setMoveNote('')
-                        setMovePhotos([])
-                        setMoveVoices([])
-                        setMoveSupplies([])
-                        setSupplyDraft({ name: '', quantity: '' })
-                      }
-                    }}
-                  >
-                    {t('saveMove')}
-                  </button>
-                </div>
-              </div>
-            )}
             {statusNote && <p className="alert-banner">{statusNote}</p>}
             <section className="td-card">
               <h4 className="td-title">{t('history')}</h4>
