@@ -23,7 +23,6 @@ import type {
   Role,
   StockTxnType,
   Task,
-  CustomRole,
   RewardDecision,
   TaskReward,
   TaskActivity,
