@@ -185,7 +185,7 @@ export function planNotifications(before, after, actor) {
   const tell = (task, workerId, kind) => {
     const worker = workers.get(workerId)
     if (!worker || worker.active === false || worker.userId === actor?.id) return
-    const phone = normalizePhone(worker.phone)
+    const phone = normalizePhone(worker.phone) || normalizePhone((after.users || []).find((item) => item.id === worker.userId)?.phone)
     if (!phone) return
     jobs.push({ phone, workerId, taskId: task.id, message: buildMessage({ kind, worker, task, state: after, actorName: actor?.name }) })
   }
