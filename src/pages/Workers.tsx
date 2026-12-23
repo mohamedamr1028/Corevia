@@ -116,16 +116,39 @@ export function Workers() {
         )}
       </div>
 
-      <section className="panel">
+      <div className="grid-stats">
+        <div className="stat-card">
+          <div className="label">People</div>
+          <div className="value">{people.length}</div>
+        </div>
+        <div className="stat-card ok">
+          <div className="label">Active</div>
+          <div className="value">{people.filter((person) => person.user?.active ?? person.worker?.active ?? false).length}</div>
+        </div>
+        <div className="stat-card warn">
+          <div className="label">Without a WhatsApp number</div>
+          <div className="value">{people.filter((person) => person.worker && (person.user?.active ?? person.worker.active) && !person.worker.phone).length}</div>
+        </div>
+        <div className="stat-card accent">
+          <div className="label">Monthly salaries</div>
+          <div className="value money">
+            {formatEGP(
+              people.reduce((sum, person) => sum + ((person.user?.active ?? person.worker?.active) ? person.worker?.monthlySalary ?? 0 : 0), 0),
+              state.settings.currency,
+            )}
+          </div>
+        </div>
+      </div>
+
+      <section className="panel panel-flush">
         <div className="table-wrap">
-          <table className="data">
+          <table className="data sticky-last people-table">
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Login</th>
                 <th>Role</th>
-                <th>Department</th>
-                <th>Team</th>
+                <th>Department · Team</th>
                 <th>{t('phone')}</th>
                 <th>Monthly salary</th>
                 <th>Status</th>
@@ -137,14 +160,18 @@ export function Workers() {
                 const active = person.user?.active ?? person.worker?.active ?? false
                 const canEditRow = canEdit && (isAdmin || !actsAsAdmin(state.customRoles, person.user?.role))
                 return (
-                  <tr key={person.key}>
-                    <td style={{ fontWeight: 700 }}>{person.name}</td>
-                    <td>{person.user?.email || '—'}</td>
-                    <td>{person.user ? roleName(state.customRoles, person.user.role, language) : '—'}</td>
-                    <td>{person.worker?.department || '—'}</td>
-                    <td>{person.worker?.team || '—'}</td>
-                    <td dir="ltr" style={{ textAlign: 'start' }}>{person.worker?.phone || '—'}</td>
-                    <td>{person.worker ? formatEGP(person.worker.monthlySalary ?? 0, state.settings.currency) : '—'}</td>
+                  <tr key={person.key} className={active ? 'row-ok' : 'row-neutral'}>
+                    <td>
+                      <span className="person-cell">
+                        <span className="avatar" aria-hidden="true">{person.name.trim().charAt(0).toUpperCase()}</span>
+                        <strong>{person.name}</strong>
+                      </span>
+                    </td>
+                    <td className="cell-wrap">{person.user?.email || '—'}</td>
+                    <td>{person.user ? <span className="badge info">{roleName(state.customRoles, person.user.role, language)}</span> : '—'}</td>
+                    <td>{person.worker ? `${person.worker.department || '—'} · ${person.worker.team || '—'}` : '—'}</td>
+                    <td dir="ltr" style={{ textAlign: 'start' }}>{person.worker?.phone || <span className="muted">—</span>}</td>
+                    <td><span className="money">{person.worker ? formatEGP(person.worker.monthlySalary ?? 0, state.settings.currency) : '—'}</span></td>
                     <td>
                       <span className={`badge ${active ? 'ok' : 'neutral'}`}>
                         {active ? 'Active' : 'Inactive'}
@@ -162,7 +189,7 @@ export function Workers() {
               })}
               {!people.length && (
                 <tr>
-                  <td colSpan={9} className="empty">No people yet. Add a person to give them a login and a work record.</td>
+                  <td colSpan={8} className="empty">No people yet. Add a person to give them a login and a work record.</td>
                 </tr>
               )}
             </tbody>

@@ -1531,3 +1531,32 @@ table.data tr.total-row td {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* People table: tighter, and the Edit button stays pinned so it is never cut off */
+table.data.people-table th,
+table.data.people-table td {
+  padding: 11px 12px;
+}
+table.data .cell-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 150px;
+  max-width: 230px;
+}
+table.data.sticky-last th:last-child,
+table.data.sticky-last td:last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  background: var(--surface);
+  box-shadow: -10px 0 10px -10px rgba(16, 36, 63, 0.18);
+}
+table.data.sticky-last th:last-child {
+  background: #f7faf8;
+}
+table.data.sticky-last tr:hover td:last-child {
+  background: #f8fbf9;
+}
+html[dir='rtl'] table.data.sticky-last th:last-child,
+html[dir='rtl'] table.data.sticky-last td:last-child {
+  box-shadow: 10px 0 10px -10px rgba(16, 36, 63, 0.18);
+}
