@@ -161,7 +161,7 @@ const emptyForm = {
 }
 
 export function Tasks() {
-  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, extendDeadline, removeFollowUp } = useApp()
+  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, addTaskComment, extendDeadline, removeFollowUp } = useApp()
   const lang = language
   const t = (key: string) => translate(lang, key)
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
@@ -184,6 +184,7 @@ export function Tasks() {
   const [extendError, setExtendError] = useState<Record<string, string>>({})
   const [undoError, setUndoError] = useState('')
   const [blockedDraft, setBlockedDraft] = useState({ name: '', quantity: '' })
+  const [noteDraft, setNoteDraft] = useState('')
   const [blockedError, setBlockedError] = useState('')
   const [helper, setHelper] = useState<Record<string, { workerId: string; amount: string }>>({})
   const [helperError, setHelperError] = useState<Record<string, string>>({})
@@ -224,6 +225,7 @@ export function Tasks() {
     setMoveVoices([])
     setMoveSupplies([])
     setSupplyDraft({ name: '', quantity: '' })
+    setNoteDraft('')
   }, [detail?.id])
 
   const tasks = useMemo(() => {
@@ -1282,6 +1284,33 @@ export function Tasks() {
                 )}
                 {blockedError && <p className="alert-banner" style={{ margin: 0 }}>{blockedError}</p>}
                 <p className="muted" style={{ margin: 0 }}>{t('blockedSupplyHint')}</p>
+              </section>
+            )}
+            {(liveDetail.comments.length > 0 || (liveDetail.status === 'blocked' && canMoveTask(liveDetail, currentUser?.id, state.workers, capability))) && (
+              <section className="td-card">
+                <h4 className="td-title">{t('taskNotes')}</h4>
+                {liveDetail.comments.map((comment) => (
+                  <div key={comment.id} className="td-note">
+                    <strong>{state.users.find((user) => user.id === comment.userId)?.name ?? '—'}</strong>
+                    <span className="muted"> · {format(new Date(comment.createdAt), 'd MMM HH:mm')}</span>
+                    <div>{comment.text}</div>
+                  </div>
+                ))}
+                {liveDetail.status === 'blocked' && canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
+                  <form
+                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (!noteDraft.trim()) return
+                      addTaskComment(liveDetail.id, noteDraft)
+                      setNoteDraft('')
+                    }}
+                  >
+                    <textarea className="field" rows={2} style={{ flex: '1 1 220px' }} placeholder={t('taskNotePlaceholder')} value={noteDraft} maxLength={600} onChange={(e) => setNoteDraft(e.target.value)} />
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={!noteDraft.trim()}>{t('taskNoteSend')}</button>
+                  </form>
+                )}
+                {liveDetail.status === 'blocked' && <p className="muted" style={{ margin: 0 }}>{t('taskNoteHint')}</p>}
               </section>
             )}
             {liveDetail.reward && rewardDecisions(liveDetail).length > 0 && (

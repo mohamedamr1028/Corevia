@@ -202,6 +202,27 @@ export function planNotifications(before, after, actor) {
     if (prev) for (const id of managers.filter((item) => !oldManagers.includes(item) && was.includes(item))) tell(task, id, 'manager')
   }
 
+  // A note written on a blocked task goes to the people who work on it.
+  const appUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '')
+  for (const task of after.tasks || []) {
+    const prev = beforeTasks.get(task.id)
+    if (!prev || task.status !== 'blocked') continue
+    const seen = new Set((prev.comments || []).map((item) => item.id))
+    for (const note of (task.comments || []).filter((item) => !seen.has(item.id) && String(item.text || '').trim())) {
+      const author = (after.users || []).find((item) => item.id === note.userId)?.name ?? actor?.name ?? ''
+      for (const id of assigneesOf(task)) {
+        const worker = workers.get(id)
+        if (!worker || worker.active === false || worker.userId === note.userId) continue
+        const phone = normalizePhone(worker.phone)
+        if (!phone) continue
+        const lines = [`مرحباً ${worker.name} 👋`, `📝 ملاحظة على المهمة المتوقفة «${task.title}»`, '', String(note.text).slice(0, 600)]
+        if (author) lines.push('', `— ${author}`)
+        if (appUrl) lines.push(`🔗 ${appUrl}/tasks`)
+        jobs.push({ phone, workerId: id, taskId: task.id, message: lines.join('\n') })
+      }
+    }
+  }
+
   if (jobs.length > MAX_PER_SAVE) {
     console.warn(`WhatsApp: ${jobs.length} task messages in one save looks like an import or a reset, so none were sent`)
     return []

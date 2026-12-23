@@ -1576,3 +1576,6 @@ html[dir='rtl'] table.data.sticky-last td:last-child {
 .todo-meta { font-size: 0.78rem; font-weight: 500; }
 .todo-done .todo-text { text-decoration: line-through; opacity: 0.6; }
 .todo-done .todo-meta { text-decoration: none; }
+
+.td-note { padding: 8px 0; border-top: 1px solid var(--line, #e3ebe7); overflow-wrap: anywhere; }
+.td-note:first-of-type { border-top: 0; }
