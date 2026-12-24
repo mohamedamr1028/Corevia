@@ -45,6 +45,7 @@ import type {
   PurchaseRequest,
   ProductionOrder,
   TodoNote,
+  Subtask,
 } from '../types'
 
 type StockInput = {
@@ -66,6 +67,7 @@ type TaskInput = {
   dueDate?: string
   relatedItemId?: string
   followUps: TaskFollowUp[]
+  subtasks?: Subtask[]
   templateId?: string
   recipeId?: string
   managerIds?: string[]
@@ -142,6 +144,8 @@ type AppContextValue = {
   rescheduleLead: (leadId: string, appointmentAt: string) => void
   removeFollowUp: (taskId: string, index: number) => void
   addTaskComment: (taskId: string, text: string, media?: MediaNote) => void
+  /** Ticks or unticks one checklist line. Returns the status the task should move to now, or null. */
+  toggleSubtask: (taskId: string, subtaskId: string) => TaskStatus | null
   upsertWorker: (worker: Omit<Worker, 'id'> & { id?: string; email?: string; password?: string; role?: string }) => void
   upsertUser: (user: Omit<User, 'id' | 'avatarColor'> & { id?: string; avatarColor?: string }) => void
   savePerson: (input: {
@@ -170,6 +174,26 @@ type AppContextValue = {
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
+
+/** Checklist lines as saved: blank lines dropped, and a line's done state always comes from the saved task. */
+function cleanSubtasks(input: Subtask[] | undefined, saved: Subtask[] | undefined, assigneeIds: string[]): Subtask[] | undefined {
+  const lines = (input ?? [])
+    .map((line): Subtask | null => {
+      const title = line.title.trim().slice(0, 200)
+      if (!title) return null
+      const before = saved?.find((item) => item.id === line.id)
+      return {
+        id: before?.id ?? line.id ?? uid('sub'),
+        title,
+        workerId: line.workerId && assigneeIds.includes(line.workerId) ? line.workerId : undefined,
+        done: before?.done ?? false,
+        doneAt: before?.doneAt,
+        doneBy: before?.doneBy,
+      }
+    })
+    .filter((line): line is Subtask => !!line)
+  return lines.length ? lines : undefined
+}
 
 function syncWorkerForUser(workers: Worker[], user: User): Worker[] {
   // Only the built-in admin has no work record. A CEO can be given tasks like anyone else.
@@ -631,6 +655,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             bonuses: keptAmounts(step.assigneeIds, step.bonuses),
             penalties: keptAmounts(step.assigneeIds, step.penalties),
           })),
+          subtasks: cleanSubtasks(input.subtasks, undefined, input.assigneeIds),
           templateId: input.templateId,
           recipeId: input.recipeId,
           attachments: input.attachments?.length ? input.attachments : input.imageDataUrl ? [input.imageDataUrl] : [],
@@ -690,6 +715,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       bonuses: keptAmounts(step.assigneeIds, step.bonuses),
                       penalties: keptAmounts(step.assigneeIds, step.penalties),
                     })),
+                    subtasks: cleanSubtasks(input.subtasks, task.subtasks, input.assigneeIds),
                     templateId: input.templateId,
                     recipeId: input.recipeId,
                     attachments,
@@ -1228,6 +1254,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
             : task,
         ),
       }))
+    },
+
+    toggleSubtask(taskId, subtaskId) {
+      if (!currentUser) return null
+      const task = state.tasks.find((item) => item.id === taskId)
+      const line = task?.subtasks?.find((item) => item.id === subtaskId)
+      if (!task || !line || !canMoveTask(task, currentUser.id, state.workers, cap)) return null
+      const at = new Date().toISOString()
+      const subtasks = (task.subtasks ?? []).map((item) =>
+        item.id === subtaskId ? { ...item, done: !item.done, doneAt: item.done ? undefined : at, doneBy: item.done ? undefined : currentUser.id } : item,
+      )
+      setState((s) => ({
+        ...s,
+        tasks: s.tasks.map((item) =>
+          item.id === taskId && item.subtasks?.some((sub) => sub.id === subtaskId)
+            ? {
+                ...item,
+                subtasks: item.subtasks.map((sub) =>
+                  sub.id === subtaskId ? { ...sub, done: !sub.done, doneAt: sub.done ? undefined : at, doneBy: sub.done ? undefined : currentUser.id } : sub,
+                ),
+                updatedAt: at,
+                history: [...item.history, { at, text: `${line.done ? 'Unchecked' : 'Checked'}: ${line.title}`, userId: currentUser.id }],
+              }
+            : item,
+        ),
+      }))
+      const all = subtasks.every((item) => item.done)
+      const any = subtasks.some((item) => item.done)
+      if (all && task.status !== 'done') return 'done'
+      if (!all && task.status === 'done') return 'in_progress'
+      if (any && task.status === 'todo') return 'in_progress'
+      return null
     },
 
     addTaskComment(taskId, text, media) {

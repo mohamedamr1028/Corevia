@@ -361,6 +361,17 @@ export interface TaskTemplate {
   relatedItemId?: string
 }
 
+/** One line of a task's checklist. Ticking every line finishes the task. */
+export interface Subtask {
+  id: string
+  title: string
+  /** Optional: who this line is for. */
+  workerId?: string
+  done: boolean
+  doneAt?: string
+  doneBy?: string
+}
+
 export interface Task extends MediaNote {
   id: string
   title: string
@@ -389,6 +400,8 @@ export interface Task extends MediaNote {
   relatedItemId?: string
   parentTaskId?: string
   followUps?: TaskFollowUp[]
+  /** Checklist of a big task. Empty or missing means a plain task. */
+  subtasks?: Subtask[]
   templateId?: string
   recipeId?: string
   reward?: TaskReward

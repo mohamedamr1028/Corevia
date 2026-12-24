@@ -8,8 +8,8 @@ import { Modal } from '../components/Modal'
 import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
 import { onPayroll } from '../lib/permissions'
-import { canMoveTask, isWeeklyArchived, taskManagers, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
-import type { Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
+import { uid, canMoveTask, isWeeklyArchived, taskManagers, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
+import type { Subtask, Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
 
 const columns: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'done']
 
@@ -153,6 +153,7 @@ const emptyForm = {
   bonuses: [] as { workerId: string; amount: number }[],
   penalties: [] as { workerId: string; amount: number }[],
   followUps: [] as TaskFollowUp[],
+  subtasks: [] as Subtask[],
   templateId: '',
   recipeId: '',
   attachments: [] as string[],
@@ -161,7 +162,7 @@ const emptyForm = {
 }
 
 export function Tasks() {
-  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, addTaskComment, extendDeadline, removeFollowUp } = useApp()
+  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, addTaskComment, toggleSubtask, extendDeadline, removeFollowUp } = useApp()
   const lang = language
   const t = (key: string) => translate(lang, key)
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
@@ -321,6 +322,7 @@ export function Tasks() {
       managerIds: form.managerIds.length ? form.managerIds : undefined,
       bonuses: form.bonuses.filter((line) => !unpaid.has(line.workerId)),
       penalties: form.penalties.filter((line) => !unpaid.has(line.workerId)),
+      subtasks: form.subtasks,
       followUps: form.followUps
         .filter((step) => step.title.trim())
         .map((step) => ({
@@ -378,6 +380,7 @@ export function Tasks() {
       managerIds: taskManagers(task),
       bonuses: task.bonuses ?? [],
       penalties: task.penalties ?? [],
+      subtasks: task.subtasks ?? [],
       followUps: (task.followUps ?? []).map((step) => ({ ...step, managerIds: taskManagers(step), dueDate: toLocalInput(step.dueDate) })),
       templateId: task.templateId ?? '',
       recipeId: task.recipeId ?? '',
@@ -424,6 +427,11 @@ export function Tasks() {
         managerIds: assigneeIds.length > 1 ? current.managerIds.filter((item) => assigneeIds.includes(item)) : [],
       }
     })
+  }
+
+  function tickSubtask(taskId: string, subtaskId: string) {
+    const next = toggleSubtask(taskId, subtaskId)
+    if (next) setStatusNote(updateTaskStatus(taskId, next, '', {}) ?? '')
   }
 
   const workerNameOf = (id: string) => state.workers.find((worker) => worker.id === id)?.name ?? id
@@ -731,6 +739,12 @@ export function Tasks() {
                         {task.dueDate && <When label={t('due')} iso={task.dueDate} lang={lang} />}
                       </div>
                     )}
+                    {!!task.subtasks?.length && (
+                      <div className="sub-progress" title={t('checklist')}>
+                        <span className="sub-bar"><span style={{ width: `${(task.subtasks.filter((line) => line.done).length / task.subtasks.length) * 100}%` }} /></span>
+                        <span>{task.subtasks.filter((line) => line.done).length}/{task.subtasks.length}</span>
+                      </div>
+                    )}
                     {task.status === 'blocked' && !!task.missingSupplies?.length && (
                       <div className="muted" style={{ fontSize: '0.78rem', marginTop: 8 }}>
                         {t('missingSupplies')}: {task.missingSupplies.map((item) => item.quantity ? `${item.name} × ${item.quantity}` : item.name).join(', ')}
@@ -976,6 +990,50 @@ export function Tasks() {
               ))}
             </div>
           )}
+          <div className="full stack">
+            <label className="label">{t('checklist')}</label>
+            <span className="muted" style={{ fontSize: '0.82rem' }}>{t('checklistHint')}</span>
+            {form.subtasks.map((line, index) => (
+              <div key={line.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  className="field"
+                  style={{ flex: '1 1 200px' }}
+                  placeholder={t('checklistItem')}
+                  value={line.title}
+                  maxLength={200}
+                  onChange={(e) => setForm({ ...form, subtasks: form.subtasks.map((item, at) => (at === index ? { ...item, title: e.target.value } : item)) })}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return
+                    e.preventDefault()
+                    if (!line.title.trim()) return
+                    setForm({ ...form, subtasks: [...form.subtasks.slice(0, index + 1), { id: uid('sub'), title: '', done: false }, ...form.subtasks.slice(index + 1)] })
+                  }}
+                />
+                {form.assigneeIds.length > 0 && (
+                  <select
+                    className="select"
+                    style={{ width: 150 }}
+                    value={line.workerId ?? ''}
+                    onChange={(e) => setForm({ ...form, subtasks: form.subtasks.map((item, at) => (at === index ? { ...item, workerId: e.target.value || undefined } : item)) })}
+                  >
+                    <option value="">{t('anyone')}</option>
+                    {form.assigneeIds.map((id) => (
+                      <option key={id} value={id}>{workers.find((worker) => worker.id === id)?.name ?? id}</option>
+                    ))}
+                  </select>
+                )}
+                {line.done && <span className="badge ok">{statusLabel('done', lang)}</span>}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm({ ...form, subtasks: form.subtasks.filter((_, at) => at !== index) })}>
+                  {t('remove')}
+                </button>
+              </div>
+            ))}
+            <div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm({ ...form, subtasks: [...form.subtasks, { id: uid('sub'), title: '', done: false }] })}>
+                <Plus size={14} /> {t('addChecklistItem')}
+              </button>
+            </div>
+          </div>
           <div className="full">
             <label className="label">{t('followUps')}</label>
             {form.followUps.map((step, index) => (
@@ -1350,6 +1408,26 @@ export function Tasks() {
               )}
             </div>
             {isWeeklyArchived(liveDetail) && <p className="muted" style={{ margin: 0 }}>{t('putBack')}</p>}
+            {!!liveDetail.subtasks?.length && (
+              <section className="td-card">
+                <h4 className="td-title">
+                  {t('checklist')} · {liveDetail.subtasks.filter((line) => line.done).length}/{liveDetail.subtasks.length}
+                </h4>
+                <span className="sub-bar sub-bar-wide"><span style={{ width: `${(liveDetail.subtasks.filter((line) => line.done).length / liveDetail.subtasks.length) * 100}%` }} /></span>
+                {liveDetail.subtasks.map((line) => {
+                  const mayTick = canMoveTask(liveDetail, currentUser?.id, state.workers, capability)
+                  return (
+                    <label key={line.id} className={`sub-line${line.done ? ' sub-done' : ''}`}>
+                      <input type="checkbox" checked={line.done} disabled={!mayTick} onChange={() => tickSubtask(liveDetail.id, line.id)} />
+                      <span>
+                        {line.title}
+                        {line.workerId && <span className="muted"> · {workerNameOf(line.workerId)}</span>}
+                      </span>
+                    </label>
+                  )
+                })}
+              </section>
+            )}
             {liveDetail.status === 'blocked' && (
               <section className="td-card td-card-warn">
                 <h4 className="td-title">{t('missingSupplies')}</h4>

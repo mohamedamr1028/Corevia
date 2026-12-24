@@ -1579,3 +1579,13 @@ html[dir='rtl'] table.data.sticky-last td:last-child {
 
 .td-note { padding: 8px 0; border-top: 1px solid var(--line, #e3ebe7); overflow-wrap: anywhere; }
 .td-note:first-of-type { border-top: 0; }
+
+/* Checklist of a big task */
+.sub-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.78rem; font-weight: 700; color: #0f766e; }
+.sub-bar { flex: 1; height: 6px; border-radius: 999px; background: #e3ebe7; overflow: hidden; display: block; }
+.sub-bar > span { display: block; height: 100%; background: #0f766e; border-radius: 999px; transition: width 0.2s; }
+.sub-bar-wide { margin: 4px 0 8px; }
+.sub-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line, #e3ebe7); cursor: pointer; }
+.sub-line:first-of-type { border-top: 0; }
+.sub-line input[type='checkbox'] { width: 20px; height: 20px; flex: none; accent-color: #0f766e; }
+.sub-done span { text-decoration: line-through; opacity: 0.6; }
