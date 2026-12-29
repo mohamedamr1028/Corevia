@@ -19,7 +19,7 @@ export function Advances() {
   const seesAll = isAdmin || capability === 'supervisor'
   const own = state.workers.find((worker) => worker.userId === currentUser?.id)
   const currency = state.settings.currency
-  const [ask, setAsk] = useState({ amount: 0, note: '' })
+  const [ask, setAsk] = useState({ amount: 0 })
   const [give, setGive] = useState({ workerId: '', amount: 0, date: today })
   const [error, setError] = useState('')
 
@@ -39,13 +39,12 @@ export function Advances() {
             className="toolbar"
             onSubmit={(e) => {
               e.preventDefault()
-              const message = requestAdvance(ask.amount, ask.note)
+              const message = requestAdvance(ask.amount, '')
               setError(message ? t(message) : '')
-              if (!message) setAsk({ amount: 0, note: '' })
+              if (!message) setAsk({ amount: 0 })
             }}
           >
             <input className="field" type="number" min={1} step="any" required placeholder={t('colAmount')} value={ask.amount || ''} onChange={(e) => setAsk({ ...ask, amount: Number(e.target.value) })} />
-            <input className="field" placeholder={t('avReason')} style={{ flex: 1, minWidth: 220 }} value={ask.note} onChange={(e) => setAsk({ ...ask, note: e.target.value })} />
             <button className="btn btn-primary" type="submit">{t('avSend')}</button>
           </form>
           {error && <p className="alert-banner">{error}</p>}
@@ -88,7 +87,6 @@ export function Advances() {
                 <th>{t('colDate')}</th>
                 {seesAll && <th>{t('colWorker')}</th>}
                 <th>{t('colAmount')}</th>
-                <th>{t('avReason')}</th>
                 <th>{t('colStatus')}</th>
                 <th></th>
               </tr>
@@ -101,7 +99,6 @@ export function Advances() {
                     <td>{item.date}</td>
                     {seesAll && <td style={{ fontWeight: 700 }}>{workerName(item.workerId)}</td>}
                     <td>{formatEGP(item.amount, currency)}</td>
-                    <td>{item.note || '—'}</td>
                     <td><span className={`badge ${info.tone}`}>{info.label}</span></td>
                     <td>
                       {item.status === 'pending' && (
@@ -123,7 +120,7 @@ export function Advances() {
               })}
               {!visible.length && (
                 <tr>
-                  <td colSpan={seesAll ? 6 : 5} className="empty">{t('avNone')}</td>
+                  <td colSpan={seesAll ? 5 : 4} className="empty">{t('avNone')}</td>
                 </tr>
               )}
             </tbody>
