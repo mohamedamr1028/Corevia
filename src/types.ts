@@ -144,6 +144,8 @@ export interface TaskFollowUp {
   managerId?: string
   bonuses?: PersonAmount[]
   penalties?: PersonAmount[]
+  /** Checklist this step starts with when it opens. Lines are never ticked while the step waits. */
+  subtasks?: Subtask[]
 }
 
 export interface RecipeLine {
@@ -359,6 +361,10 @@ export interface TaskTemplate {
   activity: TaskActivity
   recipeId?: string
   relatedItemId?: string
+  /** Checklist every task made from this fixed task starts with. */
+  subtasks?: Subtask[]
+  /** Next steps every task made from this fixed task starts with. They carry no people, dates or pay. */
+  followUps?: TaskFollowUp[]
 }
 
 /** One line of a task's checklist. Ticking every line finishes the task. */

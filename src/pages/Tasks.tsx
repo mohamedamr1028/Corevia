@@ -182,6 +182,8 @@ export function Tasks() {
     type: 'general' as TaskType,
     activity: 'general' as TaskActivity,
     recipeId: '',
+    subtasks: [] as Subtask[],
+    followUps: [] as TaskFollowUp[],
   })
   const [statusNote, setStatusNote] = useState('')
   // Amounts the admin has typed over the planned ones while reviewing, by task, person and kind.
@@ -261,6 +263,11 @@ export function Tasks() {
     return ids.map((id) => state.workers.find((w) => w.id === id)?.name ?? id).join(', ')
   }
 
+  /** A fixed task's checklist, copied for a new task: new ids, nothing ticked. */
+  function freshLines(lines: Subtask[] | undefined): Subtask[] {
+    return (lines ?? []).map((line) => ({ id: uid('sub'), title: line.title, done: false }))
+  }
+
   function applyTemplate(id: string) {
     if (!id) {
       setForm({ ...emptyForm })
@@ -277,6 +284,8 @@ export function Tasks() {
       activity: template.activity,
       relatedItemId: template.relatedItemId ?? '',
       recipeId: template.recipeId ?? '',
+      subtasks: freshLines(template.subtasks),
+      followUps: (template.followUps ?? []).map((step) => ({ ...step, dueDate: '', subtasks: freshLines(step.subtasks) })),
     })
   }
 
@@ -410,6 +419,8 @@ export function Tasks() {
           activity: form.activity,
           recipeId: form.recipeId || undefined,
           relatedItemId: form.relatedItemId || undefined,
+          subtasks: form.subtasks,
+          followUps: form.followUps,
         })
       }
     }
@@ -437,6 +448,286 @@ export function Tasks() {
   const workerNameOf = (id: string) => state.workers.find((worker) => worker.id === id)?.name ?? id
   const liveDetail = detail ? state.tasks.find((task) => task.id === detail.id) ?? detail : null
   const children = liveDetail ? state.tasks.filter((task) => task.parentTaskId === liveDetail.id) : []
+
+  /** The next steps of a task. A fixed task's steps are bare: people, dates and pay are chosen when a task is made from it. */
+  function stepsEditor(steps: TaskFollowUp[], setSteps: (steps: TaskFollowUp[]) => void, baseAssignees: string[], baseType: TaskType, bare: boolean) {
+    return (
+      <>
+            {steps.map((step, index) => (
+              <div key={index} className="tf-step form-grid">
+                <div className="tf-step-head">
+                  <strong>{t('tfStep')} {index + 1}</strong>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setSteps(steps.filter((_, i) => i !== index))}
+                  >
+                    {t('removeStep')}
+                  </button>
+                </div>
+                <input
+                  className="field"
+                  style={{ gridColumn: '1 / -1' }}
+                  placeholder={t('stepTitle')}
+                  value={step.title}
+                  onChange={(e) => {
+                    const followUps = [...steps]
+                    followUps[index] = { ...step, title: e.target.value }
+                    setSteps(followUps)
+                  }}
+                />
+                {!bare && (<>
+                <label className="label tf-sublabel">{t('dueDateTime')}</label>
+                <div className="form-grid" style={{ gridColumn: '1 / -1' }}>
+                  <input
+                    className="field"
+                    type="date"
+                    value={splitDue(step.dueDate).date}
+                    onChange={(e) => {
+                      const followUps = [...steps]
+                      const time = splitDue(step.dueDate).time
+                      followUps[index] = { ...step, dueDate: e.target.value && time ? `${e.target.value}T${time}` : e.target.value }
+                      setSteps(followUps)
+                    }}
+                  />
+                  <select
+                    className="select"
+                    value={splitDue(step.dueDate).time}
+                    onChange={(e) => {
+                      const followUps = [...steps]
+                      const date = splitDue(step.dueDate).date
+                      followUps[index] = { ...step, dueDate: date && e.target.value ? `${date}T${e.target.value}` : date }
+                      setSteps(followUps)
+                    }}
+                  >
+                    <option value="">{t('endOfDay')}</option>
+                    {halfHours.map((slot) => (
+                      <option key={slot.value} value={slot.value}>{slot.label}</option>
+                    ))}
+                  </select>
+                </div>
+                </>)}
+                <textarea
+                  className="textarea"
+                  style={{ gridColumn: '1 / -1' }}
+                  placeholder={t('description')}
+                  value={step.description}
+                  onChange={(e) => {
+                    const followUps = [...steps]
+                    followUps[index] = { ...step, description: e.target.value }
+                    setSteps(followUps)
+                  }}
+                />
+                {/* Hidden for now until tasks are integrated with the BOM: Work kind (next step).
+                <select
+                  className="select"
+                  value={step.activity}
+                  onChange={(e) => {
+                    const followUps = [...steps]
+                    followUps[index] = { ...step, activity: e.target.value as TaskActivity }
+                    setSteps(followUps)
+                  }}
+                >
+                  <option value="general">{t('activityGeneral')}</option>
+                  <option value="inventory">{t('activityInventory')}</option>
+                  <option value="testing">{t('activityTesting')}</option>
+                </select>
+                */}
+                {!bare && (
+                <select
+                  className="select"
+                  style={{ gridColumn: '1 / -1' }}
+                  value={step.templateId ?? ''}
+                  onChange={(e) => {
+                    const template = state.taskTemplates.find((item) => item.id === e.target.value)
+                    const followUps = [...steps]
+                    followUps[index] = template
+                      ? {
+                          ...step,
+                          templateId: template.id,
+                          title: template.title,
+                          description: template.description,
+                          activity: template.activity,
+                          recipeId: template.recipeId,
+                          subtasks: freshLines(template.subtasks),
+                        }
+                      : { ...step, templateId: undefined }
+                    setSteps(followUps)
+                  }}
+                >
+                  <option value="">Custom step</option>
+                  {state.taskTemplates.map((template) => (
+                    <option key={template.id} value={template.id}>{template.title}</option>
+                  ))}
+                </select>
+                )}
+                {/* Hidden for now until tasks are integrated with the BOM: Recipe (next step).
+                <select
+                  className="select"
+                  value={step.recipeId ?? ''}
+                  onChange={(e) => {
+                    const followUps = [...steps]
+                    followUps[index] = { ...step, recipeId: e.target.value || undefined }
+                    setSteps(followUps)
+                  }}
+                >
+                  <option value="">No materials</option>
+                  {state.recipes.map((recipe) => (
+                    <option key={recipe.id} value={recipe.id}>{recipe.name}</option>
+                  ))}
+                </select>
+                */}
+                {!bare && (<>
+                <label className="label tf-sublabel">{t('assignees')}</label>
+                <div className="chips" style={{ gridColumn: '1 / -1' }}>
+                  {workers.map((worker) => (
+                    <label key={worker.id} className="pick">
+                      <input
+                        type="checkbox"
+                        checked={step.assigneeIds.includes(worker.id)}
+                        onChange={() => {
+                          const followUps = [...steps]
+                          const assigneeIds = step.assigneeIds.includes(worker.id)
+                            ? step.assigneeIds.filter((id) => id !== worker.id)
+                            : [...step.assigneeIds, worker.id]
+                          followUps[index] = {
+                            ...step,
+                            assigneeIds,
+                            managerIds: assigneeIds.length > 1 ? (step.managerIds ?? []).filter((id) => assigneeIds.includes(id)) : undefined,
+                          }
+                          setSteps(followUps)
+                        }}
+                      />{' '}
+                      {worker.name}
+                    </label>
+                  ))}
+                </div>
+                </>)}
+                {step.assigneeIds.length > 1 && (
+                  <div className="chips" style={{ gridColumn: '1 / -1' }}>
+                    <span className="muted" style={{ alignSelf: 'center' }}>{t('managers')}:</span>
+                    {step.assigneeIds.map((id) => (
+                      <label key={id} className="pick">
+                        <input
+                          type="checkbox"
+                          checked={(step.managerIds ?? []).includes(id)}
+                          onChange={() => {
+                            const followUps = [...steps]
+                            const current = step.managerIds ?? []
+                            followUps[index] = { ...step, managerIds: current.includes(id) ? current.filter((item) => item !== id) : [...current, id] }
+                            setSteps(followUps)
+                          }}
+                        />{' '}
+                        {workers.find((worker) => worker.id === id)?.name ?? id}
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {step.assigneeIds.some((id) => !unpaid.has(id)) && (
+                  <div className="stack" style={{ gridColumn: '1 / -1' }}>
+                    {step.assigneeIds.filter((id) => !unpaid.has(id)).map((id) => (
+                      <div key={id} className="tf-pay">
+                        <strong>{workers.find((worker) => worker.id === id)?.name ?? id}</strong>
+                        <input
+                          className="field"
+                          type="number"
+                          min={0}
+                          placeholder={t('bonus')}
+                          value={amountValue(step.bonuses, id)}
+                          onChange={(e) => {
+                            const followUps = [...steps]
+                            followUps[index] = { ...step, bonuses: setAmount(step.bonuses, id, e.target.value) }
+                            setSteps(followUps)
+                          }}
+                        />
+                        <input
+                          className="field"
+                          type="number"
+                          min={0}
+                          placeholder={t('penalty')}
+                          value={amountValue(step.penalties, id)}
+                          onChange={(e) => {
+                            const followUps = [...steps]
+                            followUps[index] = { ...step, penalties: setAmount(step.penalties, id, e.target.value) }
+                            setSteps(followUps)
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="stack" style={{ gridColumn: '1 / -1' }}>
+                  <label className="label" style={{ marginBottom: 0 }}>{t('checklist')}</label>
+                  {(step.subtasks ?? []).map((line, at) => {
+                    const setLines = (subtasks: Subtask[]) => {
+                      const followUps = [...steps]
+                      followUps[index] = { ...step, subtasks }
+                      setSteps(followUps)
+                    }
+                    const lines = step.subtasks ?? []
+                    return (
+                      <div key={line.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          className="field"
+                          style={{ flex: '1 1 200px' }}
+                          placeholder={t('checklistItem')}
+                          value={line.title}
+                          maxLength={200}
+                          onChange={(e) => setLines(lines.map((item, i) => (i === at ? { ...item, title: e.target.value } : item)))}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter') return
+                            e.preventDefault()
+                            if (!line.title.trim()) return
+                            setLines([...lines.slice(0, at + 1), { id: uid('sub'), title: '', done: false }, ...lines.slice(at + 1)])
+                          }}
+                        />
+                        {step.assigneeIds.length > 0 && (
+                          <select
+                            className="select"
+                            style={{ width: 150 }}
+                            value={line.workerId && step.assigneeIds.includes(line.workerId) ? line.workerId : ''}
+                            onChange={(e) => setLines(lines.map((item, i) => (i === at ? { ...item, workerId: e.target.value || undefined } : item)))}
+                          >
+                            <option value="">{t('anyone')}</option>
+                            {step.assigneeIds.map((id) => (
+                              <option key={id} value={id}>{workers.find((worker) => worker.id === id)?.name ?? id}</option>
+                            ))}
+                          </select>
+                        )}
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLines(lines.filter((_, i) => i !== at))}>
+                          {t('remove')}
+                        </button>
+                      </div>
+                    )
+                  })}
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        const followUps = [...steps]
+                        followUps[index] = { ...step, subtasks: [...(step.subtasks ?? []), { id: uid('sub'), title: '', done: false }] }
+                        setSteps(followUps)
+                      }}
+                    >
+                      <Plus size={14} /> {t('addChecklistItem')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSteps([...steps, { title: '', description: '', dueDate: '', assigneeIds: bare ? [] : baseAssignees, activity: 'general', type: baseType }])}
+            >
+              <Plus size={14} /> {t('addStep')}
+            </button>
+            </div>
+      </>
+    )
+  }
 
   return (
     <div className="stack">
@@ -792,19 +1083,23 @@ export function Tasks() {
         </section>
       )}
 
-      <Modal open={fixedModal} title={t('addFixed')} onClose={() => setFixedModal(false)}>
+      <Modal wide open={fixedModal} title={t('addFixed')} onClose={() => setFixedModal(false)}>
         <form
-          className="form-grid"
+          className="task-form"
           onSubmit={(e) => {
             e.preventDefault()
             saveTaskTemplate(fixedForm)
             setFixedModal(false)
-            setFixedForm({ title: '', description: '', type: 'general', activity: 'general', recipeId: '' })
+            setFixedForm({ title: '', description: '', type: 'general', activity: 'general', recipeId: '', subtasks: [], followUps: [] })
           }}
         >
+          <section className="tf-card">
+          <h4 className="tf-title">{t('tfBasics')}</h4>
+          <p className="tf-hint">{t('tfFixedHint')}</p>
+          <div className="form-grid">
           <div className="full">
             <label className="label">{t('title')}</label>
-            <input className="field" style={{ width: '100%' }} required value={fixedForm.title} onChange={(e) => setFixedForm({ ...fixedForm, title: e.target.value })} />
+            <input className="field" style={{ width: '100%' }} required autoFocus value={fixedForm.title} onChange={(e) => setFixedForm({ ...fixedForm, title: e.target.value })} />
           </div>
           <div className="full">
             <label className="label">{t('description')}</label>
@@ -829,16 +1124,56 @@ export function Tasks() {
             </select>
           </div>
           */}
-          <div className="full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          </div>
+          </section>
+          <section className="tf-card">
+            <h4 className="tf-title">{t('checklist')}</h4>
+            <p className="tf-hint">{t('checklistHint')}</p>
+            {fixedForm.subtasks.map((line, index) => (
+              <div key={line.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  className="field"
+                  style={{ flex: '1 1 200px' }}
+                  placeholder={t('checklistItem')}
+                  value={line.title}
+                  maxLength={200}
+                  onChange={(e) => setFixedForm({ ...fixedForm, subtasks: fixedForm.subtasks.map((item, at) => (at === index ? { ...item, title: e.target.value } : item)) })}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return
+                    e.preventDefault()
+                    if (!line.title.trim()) return
+                    setFixedForm({ ...fixedForm, subtasks: [...fixedForm.subtasks.slice(0, index + 1), { id: uid('sub'), title: '', done: false }, ...fixedForm.subtasks.slice(index + 1)] })
+                  }}
+                />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFixedForm({ ...fixedForm, subtasks: fixedForm.subtasks.filter((_, at) => at !== index) })}>
+                  {t('remove')}
+                </button>
+              </div>
+            ))}
+            <div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFixedForm({ ...fixedForm, subtasks: [...fixedForm.subtasks, { id: uid('sub'), title: '', done: false }] })}>
+                <Plus size={14} /> {t('addChecklistItem')}
+              </button>
+            </div>
+          </section>
+          <section className="tf-card">
+            <h4 className="tf-title">{t('followUps')}</h4>
+            <p className="tf-hint">{t('tfFixedStepsHint')}</p>
+            {stepsEditor(fixedForm.followUps, (followUps) => setFixedForm({ ...fixedForm, followUps }), [], fixedForm.type, true)}
+          </section>
+          <div className="tf-foot">
             <button type="button" className="btn btn-ghost" onClick={() => setFixedModal(false)}>{t('cancel')}</button>
             <button className="btn btn-primary" type="submit">{t('addFixed')}</button>
           </div>
         </form>
       </Modal>
 
-      <Modal open={modal} title={editingId ? t('editTask') : t('newTask')} onClose={closeForm}>
-        <form className="form-grid" onSubmit={onCreate}>
-          {!editingId && <div className="full">
+      <Modal wide open={modal} title={editingId ? t('editTask') : t('newTask')} onClose={closeForm}>
+        <form className="task-form" onSubmit={onCreate}>
+          <section className="tf-card">
+          <h4 className="tf-title">{t('tfBasics')}</h4>
+          <div className="form-grid">
+          {!editingId && state.taskTemplates.length > 0 && <div className="full">
             <label className="label">{t('fixedTasks')}</label>
             <select className="select" style={{ width: '100%' }} value={form.templateId} onChange={(e) => applyTemplate(e.target.value)}>
               <option value="">{t('blankTask')}</option>
@@ -851,7 +1186,7 @@ export function Tasks() {
           </div>}
           <div className="full">
             <label className="label">{t('title')}</label>
-            <input className="field" style={{ width: '100%' }} required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            <input className="field" style={{ width: '100%' }} required autoFocus={!editingId} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </div>
           <div className="full">
             <label className="label">{t('description')}</label>
@@ -875,6 +1210,11 @@ export function Tasks() {
             </select>
           </div>
           */}
+          </div>
+          </section>
+          <section className="tf-card">
+          <h4 className="tf-title">{t('tfWhen')}</h4>
+          <div className="form-grid">
           <div>
             <label className="label">{t('startDate')}</label>
             <input className="field" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
@@ -926,11 +1266,16 @@ export function Tasks() {
               </select>
             </div>
           )}
+          </div>
+          </section>
+          <section className="tf-card">
+          <h4 className="tf-title">{t('tfPeople')}</h4>
+          <div className="form-grid">
           <div className="full">
             <label className="label">{t('assignees')}</label>
             <div className="chips">
               {workers.map((worker) => (
-                <label key={worker.id} className="chip" style={{ cursor: 'pointer' }}>
+                <label key={worker.id} className="pick">
                   <input
                     type="checkbox"
                     checked={form.assigneeIds.includes(worker.id)}
@@ -944,10 +1289,10 @@ export function Tasks() {
           {form.assigneeIds.length > 1 && (
             <div className="full">
               <label className="label">{t('managers')}</label>
-              <p className="muted" style={{ marginTop: 0 }}>{t('managerHint')}</p>
+              <p className="tf-hint" style={{ marginBottom: 8 }}>{t('managerHint')}</p>
               <div className="chips">
                 {form.assigneeIds.map((id) => (
-                  <label key={id} className="chip" style={{ cursor: 'pointer' }}>
+                  <label key={id} className="pick">
                     <input
                       type="checkbox"
                       checked={form.managerIds.includes(id)}
@@ -968,8 +1313,8 @@ export function Tasks() {
             <div className="full">
               <label className="label">{t('reward')}</label>
               {form.assigneeIds.filter((id) => !unpaid.has(id)).map((id) => (
-                <div key={id} className="form-grid" style={{ marginBottom: 8 }}>
-                  <strong style={{ gridColumn: '1 / -1' }}>{state.workers.find((worker) => worker.id === id)?.name ?? id}</strong>
+                <div key={id} className="tf-pay">
+                  <strong>{state.workers.find((worker) => worker.id === id)?.name ?? id}</strong>
                   <input
                     className="field"
                     type="number"
@@ -990,9 +1335,11 @@ export function Tasks() {
               ))}
             </div>
           )}
-          <div className="full stack">
-            <label className="label">{t('checklist')}</label>
-            <span className="muted" style={{ fontSize: '0.82rem' }}>{t('checklistHint')}</span>
+          </div>
+          </section>
+          <section className="tf-card">
+            <h4 className="tf-title">{t('checklist')}</h4>
+            <p className="tf-hint">{t('checklistHint')}</p>
             {form.subtasks.map((line, index) => (
               <div key={line.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
@@ -1033,215 +1380,15 @@ export function Tasks() {
                 <Plus size={14} /> {t('addChecklistItem')}
               </button>
             </div>
-          </div>
-          <div className="full">
-            <label className="label">{t('followUps')}</label>
-            {form.followUps.map((step, index) => (
-              <div key={index} className="form-grid" style={{ marginBottom: 8 }}>
-                <input
-                  className="field"
-                  style={{ gridColumn: '1 / -1' }}
-                  placeholder={t('stepTitle')}
-                  value={step.title}
-                  onChange={(e) => {
-                    const followUps = [...form.followUps]
-                    followUps[index] = { ...step, title: e.target.value }
-                    setForm({ ...form, followUps })
-                  }}
-                />
-                <div className="form-grid" style={{ gridColumn: '1 / -1' }}>
-                  <input
-                    className="field"
-                    type="date"
-                    value={splitDue(step.dueDate).date}
-                    onChange={(e) => {
-                      const followUps = [...form.followUps]
-                      const time = splitDue(step.dueDate).time
-                      followUps[index] = { ...step, dueDate: e.target.value && time ? `${e.target.value}T${time}` : e.target.value }
-                      setForm({ ...form, followUps })
-                    }}
-                  />
-                  <select
-                    className="select"
-                    value={splitDue(step.dueDate).time}
-                    onChange={(e) => {
-                      const followUps = [...form.followUps]
-                      const date = splitDue(step.dueDate).date
-                      followUps[index] = { ...step, dueDate: date && e.target.value ? `${date}T${e.target.value}` : date }
-                      setForm({ ...form, followUps })
-                    }}
-                  >
-                    <option value="">{t('endOfDay')}</option>
-                    {halfHours.map((slot) => (
-                      <option key={slot.value} value={slot.value}>{slot.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <textarea
-                  className="textarea"
-                  style={{ gridColumn: '1 / -1' }}
-                  placeholder={t('description')}
-                  value={step.description}
-                  onChange={(e) => {
-                    const followUps = [...form.followUps]
-                    followUps[index] = { ...step, description: e.target.value }
-                    setForm({ ...form, followUps })
-                  }}
-                />
-                {/* Hidden for now until tasks are integrated with the BOM: Work kind (next step).
-                <select
-                  className="select"
-                  value={step.activity}
-                  onChange={(e) => {
-                    const followUps = [...form.followUps]
-                    followUps[index] = { ...step, activity: e.target.value as TaskActivity }
-                    setForm({ ...form, followUps })
-                  }}
-                >
-                  <option value="general">{t('activityGeneral')}</option>
-                  <option value="inventory">{t('activityInventory')}</option>
-                  <option value="testing">{t('activityTesting')}</option>
-                </select>
-                */}
-                <select
-                  className="select"
-                  value={step.templateId ?? ''}
-                  onChange={(e) => {
-                    const template = state.taskTemplates.find((item) => item.id === e.target.value)
-                    const followUps = [...form.followUps]
-                    followUps[index] = template
-                      ? {
-                          ...step,
-                          templateId: template.id,
-                          title: template.title,
-                          description: template.description,
-                          activity: template.activity,
-                          recipeId: template.recipeId,
-                        }
-                      : { ...step, templateId: undefined }
-                    setForm({ ...form, followUps })
-                  }}
-                >
-                  <option value="">Custom step</option>
-                  {state.taskTemplates.map((template) => (
-                    <option key={template.id} value={template.id}>{template.title}</option>
-                  ))}
-                </select>
-                {/* Hidden for now until tasks are integrated with the BOM: Recipe (next step).
-                <select
-                  className="select"
-                  value={step.recipeId ?? ''}
-                  onChange={(e) => {
-                    const followUps = [...form.followUps]
-                    followUps[index] = { ...step, recipeId: e.target.value || undefined }
-                    setForm({ ...form, followUps })
-                  }}
-                >
-                  <option value="">No materials</option>
-                  {state.recipes.map((recipe) => (
-                    <option key={recipe.id} value={recipe.id}>{recipe.name}</option>
-                  ))}
-                </select>
-                */}
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setForm({ ...form, followUps: form.followUps.filter((_, i) => i !== index) })}
-                >
-                  {t('removeStep')}
-                </button>
-                <div className="chips" style={{ gridColumn: '1 / -1' }}>
-                  {workers.map((worker) => (
-                    <label key={worker.id} className="chip" style={{ cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={step.assigneeIds.includes(worker.id)}
-                        onChange={() => {
-                          const followUps = [...form.followUps]
-                          const assigneeIds = step.assigneeIds.includes(worker.id)
-                            ? step.assigneeIds.filter((id) => id !== worker.id)
-                            : [...step.assigneeIds, worker.id]
-                          followUps[index] = {
-                            ...step,
-                            assigneeIds,
-                            managerIds: assigneeIds.length > 1 ? (step.managerIds ?? []).filter((id) => assigneeIds.includes(id)) : undefined,
-                          }
-                          setForm({ ...form, followUps })
-                        }}
-                      />{' '}
-                      {worker.name}
-                    </label>
-                  ))}
-                </div>
-                {step.assigneeIds.length > 1 && (
-                  <div className="chips" style={{ gridColumn: '1 / -1' }}>
-                    <span className="muted">{t('managers')}:</span>
-                    {step.assigneeIds.map((id) => (
-                      <label key={id} className="chip" style={{ cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={(step.managerIds ?? []).includes(id)}
-                          onChange={() => {
-                            const followUps = [...form.followUps]
-                            const current = step.managerIds ?? []
-                            followUps[index] = { ...step, managerIds: current.includes(id) ? current.filter((item) => item !== id) : [...current, id] }
-                            setForm({ ...form, followUps })
-                          }}
-                        />{' '}
-                        {workers.find((worker) => worker.id === id)?.name ?? id}
-                      </label>
-                    ))}
-                  </div>
-                )}
-                {step.assigneeIds.some((id) => !unpaid.has(id)) && (
-                  <div className="stack" style={{ gridColumn: '1 / -1' }}>
-                    {step.assigneeIds.filter((id) => !unpaid.has(id)).map((id) => (
-                      <div key={id} className="form-grid">
-                        <strong style={{ gridColumn: '1 / -1' }}>{workers.find((worker) => worker.id === id)?.name ?? id}</strong>
-                        <input
-                          className="field"
-                          type="number"
-                          min={0}
-                          placeholder={t('bonus')}
-                          value={amountValue(step.bonuses, id)}
-                          onChange={(e) => {
-                            const followUps = [...form.followUps]
-                            followUps[index] = { ...step, bonuses: setAmount(step.bonuses, id, e.target.value) }
-                            setForm({ ...form, followUps })
-                          }}
-                        />
-                        <input
-                          className="field"
-                          type="number"
-                          min={0}
-                          placeholder={t('penalty')}
-                          value={amountValue(step.penalties, id)}
-                          onChange={(e) => {
-                            const followUps = [...form.followUps]
-                            followUps[index] = { ...step, penalties: setAmount(step.penalties, id, e.target.value) }
-                            setForm({ ...form, followUps })
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() =>
-                setForm({
-                  ...form,
-                  followUps: [...form.followUps, { title: '', description: '', dueDate: '', assigneeIds: form.assigneeIds, activity: 'general', type: form.type }],
-                })
-              }
-            >
-              {t('addStep')}
-            </button>
-          </div>
-          <div className="full" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          </section>
+          <section className="tf-card">
+            <h4 className="tf-title">{t('followUps')}</h4>
+            <p className="tf-hint">{t('tfStepsHint')}</p>
+            {stepsEditor(form.followUps, (followUps) => setForm({ ...form, followUps }), form.assigneeIds, form.type, false)}
+          </section>
+          <section className="tf-card">
+          <h4 className="tf-title">{t('tfMedia')}</h4>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <PhotoPick
               label={t('addPhotos')}
               multiple
@@ -1256,11 +1403,6 @@ export function Tasks() {
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleRecord('task')}>
               {recording === 'task' ? <Square size={14} /> : <Mic size={14} />} {recording === 'task' ? t('stop') : t('voice')}
             </button>
-            {!editingId && (
-              <label className="chip">
-                <input type="checkbox" checked={form.saveAsFixed} onChange={(e) => setForm({ ...form, saveAsFixed: e.target.checked })} /> {t('saveFixed')}
-              </label>
-            )}
           </div>
           {form.attachments.length > 0 && (
             <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
@@ -1297,9 +1439,10 @@ export function Tasks() {
               ))}
             </div>
           )}
+          </section>
           {editingTask && (editingTask.comments.length > 0 || editingTask.status === 'blocked') && (
-            <div className="full stack">
-              <label className="label">{t('taskNotes')}</label>
+            <section className="tf-card">
+              <h4 className="tf-title">{t('taskNotes')}</h4>
               {editingTask.comments.map((comment) => (
                 <div key={comment.id} className="td-note">
                   <strong>{state.users.find((user) => user.id === comment.userId)?.name ?? '—'}</strong>
@@ -1326,9 +1469,9 @@ export function Tasks() {
                   <p className="muted" style={{ margin: 0 }}>{t('taskNoteHint')}</p>
                 </>
               )}
-            </div>
+            </section>
           )}
-          <div className="full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div className="tf-foot">
             {editingId ? (
               <>
                 <span className="muted" style={{ marginInlineEnd: 'auto', alignSelf: 'center' }}>
@@ -1338,6 +1481,9 @@ export function Tasks() {
               </>
             ) : (
               <>
+                <label className="pick" style={{ marginInlineEnd: 'auto' }}>
+                  <input type="checkbox" checked={form.saveAsFixed} onChange={(e) => setForm({ ...form, saveAsFixed: e.target.checked })} /> {t('saveFixed')}
+                </label>
                 <button type="button" className="btn btn-ghost" onClick={closeForm}>{t('cancel')}</button>
                 <button className="btn btn-primary" type="submit">{t('createTask')}</button>
               </>
@@ -1545,6 +1691,7 @@ export function Tasks() {
                       {/* Hidden for now until tasks are integrated with the BOM: recipe.
                       {step.recipeId ? ` · ${state.recipes.find((recipe) => recipe.id === step.recipeId)?.name ?? 'recipe'}` : ''}
                       */}
+                      {step.subtasks?.length ? ` · ${t('checklist')} ${step.subtasks.length}` : ''}
                       {index === 0 ? ' · drops into To Do when this task is done' : ' · drops into To Do after the step before it'}
                       {canCreate && (
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeFollowUp(liveDetail.id, index)}>

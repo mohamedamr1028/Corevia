@@ -1589,3 +1589,29 @@ html[dir='rtl'] table.data.sticky-last td:last-child {
 .sub-line:first-of-type { border-top: 0; }
 .sub-line input[type='checkbox'] { width: 20px; height: 20px; flex: none; accent-color: #0f766e; }
 .sub-done span { text-decoration: line-through; opacity: 0.6; }
+
+/* New task, Edit task and Add fixed task windows */
+.modal.modal-wide > .task-form { padding: 18px 24px 0; }
+.task-form { display: flex; flex-direction: column; gap: 14px; }
+.tf-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.tf-title { margin: 0; font-family: var(--font); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand); }
+.tf-hint { margin: -6px 0 0; font-size: 0.82rem; color: var(--ink-muted); }
+.tf-sublabel { grid-column: 1 / -1; margin-bottom: -6px; }
+.tf-step { padding: 14px; background: var(--bg-elevated); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.tf-step .field, .tf-step .select, .tf-step .textarea { background: var(--surface); }
+.tf-step-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tf-pay { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 8px; }
+.tf-pay:last-child { margin-bottom: 0; }
+.tf-pay strong { overflow-wrap: anywhere; }
+.tf-pay .field { width: 100%; }
+.tf-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 -24px; padding: 14px 24px; background: var(--surface); border-top: 1px solid var(--line); }
+.pick { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.85rem; font-weight: 600; cursor: pointer; user-select: none; }
+.pick input { margin: 0; accent-color: var(--brand); }
+.pick:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-deep); }
+@media (max-width: 560px) {
+  .modal.modal-wide > .task-form { padding: 14px 14px 0; }
+  .tf-foot { margin: 0 -14px; padding: 12px 14px; }
+  .tf-pay { grid-template-columns: 1fr 1fr; }
+  .tf-pay strong { grid-column: 1 / -1; }
+}
+.modal { overscroll-behavior: contain; }

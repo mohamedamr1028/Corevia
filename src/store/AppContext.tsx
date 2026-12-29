@@ -654,6 +654,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             managerIds: keptManagers(step.assigneeIds, step.managerIds), managerId: undefined,
             bonuses: keptAmounts(step.assigneeIds, step.bonuses),
             penalties: keptAmounts(step.assigneeIds, step.penalties),
+            subtasks: cleanSubtasks(step.subtasks, undefined, step.assigneeIds),
           })),
           subtasks: cleanSubtasks(input.subtasks, undefined, input.assigneeIds),
           templateId: input.templateId,
@@ -714,6 +715,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       managerIds: keptManagers(step.assigneeIds, step.managerIds), managerId: undefined,
                       bonuses: keptAmounts(step.assigneeIds, step.bonuses),
                       penalties: keptAmounts(step.assigneeIds, step.penalties),
+                      subtasks: cleanSubtasks(step.subtasks, undefined, step.assigneeIds),
                     })),
                     subtasks: cleanSubtasks(input.subtasks, task.subtasks, input.assigneeIds),
                     templateId: input.templateId,
@@ -754,6 +756,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           activity: input.activity,
           recipeId: input.recipeId,
           relatedItemId: input.relatedItemId,
+          subtasks: cleanSubtasks(input.subtasks, undefined, []),
+          followUps: (input.followUps ?? [])
+            .filter((step) => step.title.trim())
+            .map((step) => ({
+              title: step.title.trim(),
+              description: step.description ?? '',
+              assigneeIds: [],
+              activity: step.activity ?? 'general',
+              type: step.type,
+              subtasks: cleanSubtasks(step.subtasks, undefined, []),
+            })),
         }
         const taskTemplates = existing
           ? s.taskTemplates.map((t) => (t.id === existing.id ? template : t))
@@ -866,6 +879,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             relatedItemId: next.activity === 'inventory' ? next.relatedItemId : undefined,
             parentTaskId: current.id,
             followUps: rest,
+            subtasks: cleanSubtasks(next.subtasks, undefined, next.assigneeIds),
             comments: [],
             history: [
               {
