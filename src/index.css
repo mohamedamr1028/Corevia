@@ -1615,3 +1615,11 @@ html[dir='rtl'] table.data.sticky-last td:last-child {
   .tf-pay strong { grid-column: 1 / -1; }
 }
 .modal { overscroll-behavior: contain; }
+
+/* PDFs on a task */
+.pdf-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.pdf-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 4px 4px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-elevated); }
+.pdf-open { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px 4px 0; border: 0; background: none; color: var(--brand-deep); font-weight: 700; cursor: pointer; }
+.pdf-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.pdf-open:hover span { text-decoration: underline; }
+.file-btn[aria-disabled='true'] { opacity: 0.6; pointer-events: none; }

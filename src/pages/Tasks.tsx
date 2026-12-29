@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
 import { ar as arLocale, enUS } from 'date-fns/locale'
-import { Archive, LayoutGrid, List, Mic, Plus, Square } from 'lucide-react'
+import { Archive, FileText, LayoutGrid, List, Mic, Plus, Square } from 'lucide-react'
 import { Modal } from '../components/Modal'
 // Hidden for now until tasks are integrated with the BOM: Recipe table
 // import { RecipeTable } from '../components/RecipeTable'
@@ -9,7 +9,7 @@ import { translate } from '../i18n'
 import { useApp } from '../store/AppContext'
 import { onPayroll } from '../lib/permissions'
 import { uid, canMoveTask, isWeeklyArchived, taskManagers, formatEGP, personAmount, rewardDecisions, rewardLabel, rewardWaiting, statusLabel, taskAssignees, taskFinishedAt, taskHasStarted } from '../lib/utils'
-import type { Subtask, Task, TaskActivity, TaskFollowUp, TaskStatus, TaskType } from '../types'
+import type { Subtask, Task, TaskActivity, TaskFile, TaskFollowUp, TaskStatus, TaskType } from '../types'
 
 const columns: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'done']
 
@@ -120,6 +120,68 @@ function readImage(file: File, onDone: (dataUrl: string) => void) {
   reader.readAsDataURL(file)
 }
 
+const MAX_PDF = 10 * 1024 * 1024
+
+function fileAuth() {
+  return { Authorization: `Bearer ${sessionStorage.getItem('corevia-token') ?? ''}` }
+}
+
+/** Sends a PDF to the server. Returns the saved file, or the key of the message to show. */
+async function uploadPdf(file: File): Promise<TaskFile | string> {
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return 'pdfOnly'
+  if (file.size > MAX_PDF) return 'pdfTooBig'
+  try {
+    const res = await fetch('/api/files', { method: 'POST', headers: { ...fileAuth(), 'Content-Type': 'application/pdf' }, body: file })
+    if (res.status === 415) return 'pdfOnly'
+    if (res.status === 413) return 'pdfTooBig'
+    if (!res.ok) return 'pdfFailed'
+    const body = (await res.json()) as { id: string; size: number }
+    return { id: body.id, name: file.name.slice(0, 120), size: body.size }
+  } catch {
+    return 'pdfFailed'
+  }
+}
+
+/** Opens a task's PDF in a new tab. The tab is opened first so phones do not block it. */
+async function openPdf(file: TaskFile): Promise<boolean> {
+  const tab = window.open('', '_blank')
+  try {
+    const res = await fetch(`/api/files/${file.id}`, { headers: fileAuth() })
+    if (!res.ok) throw new Error('missing')
+    const link = URL.createObjectURL(await res.blob())
+    if (tab) tab.location.href = link
+    else {
+      const anchor = document.createElement('a')
+      anchor.href = link
+      anchor.download = file.name
+      anchor.click()
+    }
+    setTimeout(() => URL.revokeObjectURL(link), 5 * 60000)
+    return true
+  } catch {
+    tab?.close()
+    return false
+  }
+}
+
+function PdfPick({ label, busy, onFile }: { label: string; busy?: boolean; onFile: (file: File) => void }) {
+  return (
+    <label className="btn btn-ghost btn-sm file-btn" aria-disabled={busy}>
+      <FileText size={14} /> {label}
+      <input
+        type="file"
+        accept="application/pdf,.pdf"
+        disabled={busy}
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) onFile(file)
+        }}
+      />
+    </label>
+  )
+}
+
 function PhotoPick({ label, multiple, onFiles }: { label: string; multiple?: boolean; onFiles: (files: File[]) => void }) {
   return (
     <label className="btn btn-ghost btn-sm file-btn">
@@ -157,12 +219,12 @@ const emptyForm = {
   templateId: '',
   recipeId: '',
   attachments: [] as string[],
+  files: [] as TaskFile[],
   voiceMemos: [] as string[],
-  saveAsFixed: false,
 }
 
 export function Tasks() {
-  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, addTaskComment, toggleSubtask, extendDeadline, removeFollowUp } = useApp()
+  const { state, currentUser, capability, language, createTask, updateTask, saveTaskTemplate, updateTaskStatus, addTaskAttachment, addTaskFile, raiseOverduePenalties, archiveWeeklyDoneTasks, decideReward, undoReward, addHelperBonus, addMissingSupply, addTaskComment, toggleSubtask, extendDeadline, removeFollowUp } = useApp()
   const lang = language
   const t = (key: string) => translate(lang, key)
   const [view, setView] = useState<'board' | 'list' | 'archive'>('board')
@@ -198,6 +260,35 @@ export function Tasks() {
   const [helperError, setHelperError] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<Task | null>(null)
   const [photoView, setPhotoView] = useState<string | null>(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState('')
+
+  async function pickPdf(file: File, onSaved: (saved: TaskFile) => void) {
+    setPdfError('')
+    setPdfBusy(true)
+    const saved = await uploadPdf(file)
+    setPdfBusy(false)
+    if (typeof saved === 'string') setPdfError(t(saved))
+    else onSaved(saved)
+  }
+
+  async function showPdf(file: TaskFile) {
+    setPdfError('')
+    if (!(await openPdf(file))) setPdfError(t('pdfOpenFailed'))
+  }
+
+  function pdfChips(files: TaskFile[], onRemove?: (id: string) => void) {
+    return files.map((file) => (
+      <span key={file.id} className="pdf-chip">
+        <button type="button" className="pdf-open" onClick={() => showPdf(file)} title={file.name}>
+          <FileText size={16} /> <span>{file.name}</span>
+        </button>
+        {onRemove && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRemove(file.id)}>{t('remove')}</button>
+        )}
+      </span>
+    ))
+  }
   const [moveStatus, setMoveStatus] = useState<TaskStatus | null>(null)
   const [moveNote, setMoveNote] = useState('')
   const [movePhotos, setMovePhotos] = useState<string[]>([])
@@ -342,6 +433,7 @@ export function Tasks() {
       templateId: form.templateId || undefined,
       recipeId: form.recipeId || undefined,
       attachments: form.attachments,
+      files: form.files,
       voiceMemos: form.voiceMemos,
     }
   }
@@ -394,8 +486,8 @@ export function Tasks() {
       templateId: task.templateId ?? '',
       recipeId: task.recipeId ?? '',
       attachments: taskPhotos(task),
+      files: task.files ?? [],
       voiceMemos: taskVoices(task),
-      saveAsFixed: false,
     }
     setForm(next)
     savedForm.current = JSON.stringify(next)
@@ -411,18 +503,6 @@ export function Tasks() {
       saveEdit()
     } else {
       createTask(payload)
-      if (form.saveAsFixed) {
-        saveTaskTemplate({
-          title: form.title,
-          description: form.description,
-          type: form.type,
-          activity: form.activity,
-          recipeId: form.recipeId || undefined,
-          relatedItemId: form.relatedItemId || undefined,
-          subtasks: form.subtasks,
-          followUps: form.followUps,
-        })
-      }
     }
     closeForm()
   }
@@ -1403,7 +1483,16 @@ export function Tasks() {
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleRecord('task')}>
               {recording === 'task' ? <Square size={14} /> : <Mic size={14} />} {recording === 'task' ? t('stop') : t('voice')}
             </button>
+            <PdfPick
+              label={pdfBusy ? t('pdfUploading') : t('addPdf')}
+              busy={pdfBusy}
+              onFile={(file) => pickPdf(file, (saved) => setForm((current) => ({ ...current, files: [...current.files, saved] })))}
+            />
           </div>
+          {form.files.length > 0 && (
+            <div className="pdf-list">{pdfChips(form.files, (id) => setForm({ ...form, files: form.files.filter((item) => item.id !== id) }))}</div>
+          )}
+          {pdfError && <p className="alert-banner" style={{ margin: 0 }}>{pdfError}</p>}
           {form.attachments.length > 0 && (
             <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
               {form.attachments.map((src, index) => (
@@ -1481,9 +1570,6 @@ export function Tasks() {
               </>
             ) : (
               <>
-                <label className="pick" style={{ marginInlineEnd: 'auto' }}>
-                  <input type="checkbox" checked={form.saveAsFixed} onChange={(e) => setForm({ ...form, saveAsFixed: e.target.checked })} /> {t('saveFixed')}
-                </label>
                 <button type="button" className="btn btn-ghost" onClick={closeForm}>{t('cancel')}</button>
                 <button className="btn btn-primary" type="submit">{t('createTask')}</button>
               </>
@@ -1654,6 +1740,7 @@ export function Tasks() {
                 </button>
               ))}
               {canMoveTask(liveDetail, currentUser?.id, state.workers, capability) && (
+                <>
                 <PhotoPick
                   label={t('addPhoto')}
                   onFiles={(files) => {
@@ -1661,8 +1748,16 @@ export function Tasks() {
                     if (file) readImage(file, (url) => { if (url) addTaskAttachment(liveDetail.id, url) })
                   }}
                 />
+                <PdfPick
+                  label={pdfBusy ? t('pdfUploading') : t('addPdf')}
+                  busy={pdfBusy}
+                  onFile={(file) => pickPdf(file, (saved) => addTaskFile(liveDetail.id, saved))}
+                />
+                </>
               )}
             </div>
+            {!!liveDetail.files?.length && <div className="pdf-list">{pdfChips(liveDetail.files)}</div>}
+            {pdfError && <p className="alert-banner" style={{ margin: 0 }}>{pdfError}</p>}
             {taskVoices(liveDetail).length > 0 && (
               <div className="stack">
                 {taskVoices(liveDetail).map((src, index) => (

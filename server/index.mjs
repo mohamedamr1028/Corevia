@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,10 @@ const dist = join(root, 'dist')
 const dataDir = resolve(process.env.DATA_DIR || join(process.cwd(), 'data'))
 
 mkdirSync(dataDir, { recursive: true })
+// PDFs added to tasks are kept as files next to the database, not inside the saved workspace.
+const filesDir = join(dataDir, 'files')
+mkdirSync(filesDir, { recursive: true })
+const MAX_PDF = 10 * 1024 * 1024
 
 const db = new DatabaseSync(join(dataDir, 'corevia.db'))
 db.exec(`
@@ -103,6 +107,10 @@ function json(res, status, body) {
 }
 
 function readBody(req, limit = 64 * 1024 * 1024) {
+  return readBytes(req, limit).then((bytes) => bytes.toString('utf8'))
+}
+
+function readBytes(req, limit) {
   return new Promise((resolveBody, reject) => {
     const chunks = []
     let size = 0
@@ -115,7 +123,7 @@ function readBody(req, limit = 64 * 1024 * 1024) {
       }
       chunks.push(chunk)
     })
-    req.on('end', () => resolveBody(Buffer.concat(chunks).toString('utf8')))
+    req.on('end', () => resolveBody(Buffer.concat(chunks)))
     req.on('error', reject)
   })
 }
@@ -333,6 +341,48 @@ const server = createServer((req, res) => {
 
     res.writeHead(405)
     res.end()
+    return
+  }
+
+  // PDFs on tasks. Only a signed-in person can add or open one.
+  if (url === '/api/files' || url.startsWith('/api/files/')) {
+    const row = readState.get()
+    const user = row ? authenticate(req, JSON.parse(row.json)) : null
+    if (!user) {
+      json(res, 401, { error: 'Sign in first' })
+      return
+    }
+    if (url === '/api/files' && req.method === 'POST') {
+      void (async () => {
+        try {
+          const bytes = await readBytes(req, MAX_PDF)
+          if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') {
+            json(res, 415, { error: 'Only PDF files' })
+            return
+          }
+          const id = randomBytes(16).toString('hex')
+          writeFileSync(join(filesDir, `${id}.pdf`), bytes)
+          json(res, 200, { id, size: bytes.length })
+        } catch {
+          if (!res.headersSent) json(res, 413, { error: 'Too large' })
+        }
+      })()
+      return
+    }
+    const found = /^\/api\/files\/([a-f0-9]{32})$/.exec(url)
+    const target = found ? join(filesDir, `${found[1]}.pdf`) : ''
+    if (req.method === 'GET' && target && existsSync(target)) {
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Length': statSync(target).size,
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      createReadStream(target).pipe(res)
+      return
+    }
+    send(res, 404, 'Not found')
     return
   }
 

@@ -46,6 +46,7 @@ import type {
   ProductionOrder,
   TodoNote,
   Subtask,
+  TaskFile,
 } from '../types'
 
 type StockInput = {
@@ -75,6 +76,7 @@ type TaskInput = {
   penalties?: { workerId: string; amount: number }[]
   attachments?: string[]
   voiceMemos?: string[]
+  files?: TaskFile[]
 } & MediaNote
 
 type AppContextValue = {
@@ -96,6 +98,7 @@ type AppContextValue = {
   ) => string | null
   decideSupply: (requestId: string, status: 'approved' | 'rejected', workerId?: string) => string | null
   addTaskAttachment: (taskId: string, dataUrl: string) => void
+  addTaskFile: (taskId: string, file: TaskFile) => void
   raiseOverduePenalties: () => void
   extendDeadline: (taskId: string, dueIso: string) => string | null
   archiveWeeklyDoneTasks: () => void
@@ -657,6 +660,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             subtasks: cleanSubtasks(step.subtasks, undefined, step.assigneeIds),
           })),
           subtasks: cleanSubtasks(input.subtasks, undefined, input.assigneeIds),
+          files: input.files?.length ? input.files : undefined,
           templateId: input.templateId,
           recipeId: input.recipeId,
           attachments: input.attachments?.length ? input.attachments : input.imageDataUrl ? [input.imageDataUrl] : [],
@@ -718,6 +722,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       subtasks: cleanSubtasks(step.subtasks, undefined, step.assigneeIds),
                     })),
                     subtasks: cleanSubtasks(input.subtasks, task.subtasks, input.assigneeIds),
+                    files: input.files ? (input.files.length ? input.files : undefined) : task.files,
                     templateId: input.templateId,
                     recipeId: input.recipeId,
                     attachments,
@@ -1038,6 +1043,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         )
       })
       return null
+    },
+
+    addTaskFile(taskId, file) {
+      if (!currentUser || !file?.id || cap === 'viewer') return
+      setState((s) => {
+        const task = s.tasks.find((item) => item.id === taskId)
+        if (!task || !canMoveTask(task, currentUser.id, s.workers, cap)) return s
+        const at = new Date().toISOString()
+        return {
+          ...s,
+          tasks: s.tasks.map((item) =>
+            item.id === taskId
+              ? { ...item, files: [...(item.files ?? []), file], updatedAt: at, history: [...item.history, { at, text: `Added a PDF: ${file.name}`, userId: currentUser.id }] }
+              : item,
+          ),
+        }
+      })
     },
 
     addTaskAttachment(taskId, dataUrl) {

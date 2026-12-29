@@ -367,6 +367,13 @@ export interface TaskTemplate {
   followUps?: TaskFollowUp[]
 }
 
+/** A PDF added to a task. The file itself is kept on the server; the task only holds this pointer. */
+export interface TaskFile {
+  id: string
+  name: string
+  size: number
+}
+
 /** One line of a task's checklist. Ticking every line finishes the task. */
 export interface Subtask {
   id: string
@@ -384,6 +391,8 @@ export interface Task extends MediaNote {
   /** Older tasks stored one photo and one voice memo. New tasks use these lists. */
   attachments?: string[]
   voiceMemos?: string[]
+  /** PDFs added to this task. */
+  files?: TaskFile[]
   description: string
   type: TaskType
   status: TaskStatus
