@@ -123,7 +123,7 @@ function readImage(file: File, onDone: (dataUrl: string) => void) {
 const MAX_PDF = 10 * 1024 * 1024
 
 function fileAuth() {
-  return { Authorization: `Bearer ${sessionStorage.getItem('corevia-token') ?? ''}` }
+  return { Authorization: `Bearer ${localStorage.getItem('corevia-token') ?? ''}` }
 }
 
 /** Sends a PDF to the server. Returns the saved file, or the key of the message to show. */

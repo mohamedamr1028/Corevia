@@ -354,7 +354,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const savingRef = useRef(false)
   stateRef.current = state
 
-  const tokenRef = useRef<string | null>(sessionStorage.getItem('corevia-token'))
+  // Kept on this device so closing the browser does not sign the person out. The server ends it after 7 days.
+  const tokenRef = useRef<string | null>(localStorage.getItem('corevia-token'))
 
   /** Every call to the server carries the sign-in token. A 401 means the sign-in is over. */
   function authed(url: string, init: RequestInit = {}) {
@@ -369,13 +370,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   function signedOut() {
     tokenRef.current = null
-    sessionStorage.removeItem('corevia-token')
+    localStorage.removeItem('corevia-token')
     const seed = structuredClone(SEED)
     lastServerJson.current = persistableJson(seed).json
     pendingRef.current = false
     writeGen.current++
     setState(seed)
   }
+
+  // Signing out in one tab signs out the other tabs of this browser too.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'corevia-token' && !event.newValue && tokenRef.current) signedOut()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     let ignore = false
@@ -527,7 +538,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!res.ok) return 'Invalid email or password'
         const body = (await res.json()) as { token: string; me: string; revision: number; state: AppState }
         tokenRef.current = body.token
-        sessionStorage.setItem('corevia-token', body.token)
+        localStorage.setItem('corevia-token', body.token)
         const hydrated = hydrate(body.state)
         revisionRef.current = body.revision
         lastServerJson.current = persistableJson(hydrated).json
