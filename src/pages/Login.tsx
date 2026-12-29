@@ -48,7 +48,7 @@ export function Login() {
       </section>
 
       <section className="login-panel">
-        <form className="login-card" autoComplete="off" onSubmit={onSubmit}>
+        <form className="login-card" onSubmit={onSubmit}>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
             <select className="select" aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'ar')}>
               <option value="en">English</option>
@@ -66,12 +66,12 @@ export function Login() {
           <div className="email-row" dir="ltr">
             <input
               id="email"
-              name="corevia-sign-in-email"
+              name="username"
               className="field"
               value={email}
               placeholder={t('emailName')}
               onChange={(e) => setEmail(emailName(e.target.value))}
-              autoComplete="off"
+              autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
@@ -87,13 +87,13 @@ export function Login() {
           </label>
           <input
             id="password"
-            name="corevia-sign-in-password"
+            name="password"
             type="password"
             className="field"
             style={{ width: '100%', marginBottom: 12 }}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
+            autoComplete="current-password"
           />
 
           {error && (
